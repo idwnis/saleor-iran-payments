@@ -112,6 +112,8 @@ function clearErrors() {
   for (const control of document.querySelectorAll("[aria-invalid]")) control.removeAttribute("aria-invalid");
 }
 
+/** Which gateways are unfolded, so that saving does not fold them. */
+const opened = new Set();
 const BANKS = ["saman", "mellat", "sadad", "parsian", "pasargad", "saderat", "eghtesadnovin", "irankish"];
 const sectionOf = (id) => (BANKS.includes(id) ? "bank" : ["snapppay", "torobpay", "digipay"].includes(id) ? "credit" : "card");
 
@@ -164,7 +166,11 @@ function gatewayGroup(id, saved, isChanged) {
   const state = !saved.enabled ? "off" : saved.testMode ? "test" : "on";
   const element = h(
     "details",
-    { className: "group", open: saved.enabled },
+    {
+      className: "group",
+      open: opened.has(id),
+      ontoggle: ({ target }) => (target.open ? opened.add(id) : opened.delete(id)),
+    },
     h(
       "summary",
       {},

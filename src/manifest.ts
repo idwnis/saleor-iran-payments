@@ -11,7 +11,10 @@ const OWED = `sourceObject {
   ... on Order { totalBalance { amount } }
 }`;
 
-/** Only instalment services are told what is being bought. */
+/**
+ * Only instalment services are told what is being bought. The lines of an order need a name of their own, because
+ * Saleor refuses the same field with two different types.
+ */
 const CART = `sourceObject {
   __typename
   ... on Checkout {
@@ -20,7 +23,7 @@ const CART = `sourceObject {
   }
   ... on Order {
     shippingPrice { gross { amount } } discounts { amount { amount } }
-    lines { quantity productName variantName totalPrice { gross { amount } } variant { id product { category { name } } } }
+    orderLines: lines { quantity productName variantName totalPrice { gross { amount } } variant { id product { category { name } } } }
   }
 }`;
 

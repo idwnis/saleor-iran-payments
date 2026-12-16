@@ -13,6 +13,7 @@ interface Line {
 /** The parts of a checkout or an order that instalment services ask for. */
 export interface SoldThing {
   lines?: Line[];
+  orderLines?: Line[];
   shippingPrice?: { gross: Amount };
   discount?: Amount | null;
   discounts?: { amount: Amount }[];
@@ -22,7 +23,7 @@ export interface SoldThing {
 const numberOf = (id: string | undefined) => Number(/:(\d+)$/.exec(Buffer.from(id ?? "", "base64").toString())?.[1] ?? 0);
 
 export function readCart(sold: SoldThing | undefined): Cart {
-  const { lines = [], shippingPrice, discount, discounts = [] } = sold ?? {};
+  const { orderLines = [], lines = orderLines, shippingPrice, discount, discounts = [] } = sold ?? {};
   return {
     items: lines.map(({ quantity, totalPrice, productName, variantName, variant }, index) => ({
       id: numberOf(variant?.id) || index + 1,

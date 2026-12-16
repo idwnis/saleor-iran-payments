@@ -261,7 +261,7 @@ test("the cart is read from a checkout and from an order", () => {
     discount: { amount: 5 },
   });
   assert.deepEqual(checkout, { items: [{ id: 384, name: "گوشی مشکی", category: "موبایل", count: 3, amount: 3_333_334 }], shipping: 900_000, discount: 5 });
-  const order = readCart({ lines: [{ quantity: 1, productName: "گوشی", variantName: "", totalPrice: gross(5), variant: null }], discounts: [{ amount: { amount: 2 } }] });
+  const order = readCart({ orderLines: [{ quantity: 1, productName: "گوشی", variantName: "", totalPrice: gross(5), variant: null }], discounts: [{ amount: { amount: 2 } }] });
   assert.deepEqual(order, { items: [{ id: 1, name: "گوشی", category: "کالا", count: 1, amount: 5 }], shipping: 0, discount: 2 });
   assert.deepEqual(readCart(undefined), { items: [], shipping: 0, discount: 0 });
 });

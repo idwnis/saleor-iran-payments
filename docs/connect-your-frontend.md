@@ -18,8 +18,10 @@ mutation ($checkout: ID!) {
 `data.gateways` is a list like this, in the order to show:
 
 ```json
-{ "id": "zarinpal", "name": "زرین‌پال", "maxAmount": 1000000000, "testMode": false, "returnsBy": "GET" }
+{ "id": "zarinpal", "name": "زرین‌پال", "kind": "card", "maxAmount": 1000000000, "testMode": false, "returnsBy": "GET" }
 ```
+
+`kind` is `"credit"` for SnappPay, TorobPay and DigiPay, where the shopper pays in instalments. Show those separately.
 
 ## 2. Start a payment
 
@@ -38,7 +40,7 @@ mutation ($checkout: ID!, $amount: PositiveDecimal, $data: JSON) {
 ```
 
 - `amount` is what the checkout still owes (`checkout.totalBalance`, as a positive number), but at most the gateway's `maxAmount`.
-- `returnUrl` must be on an address saved in the settings. `mobile` is optional; gateways use it to offer saved cards.
+- `returnUrl` must be on an address saved in the settings. `mobile` is optional for card payments, where it brings up saved cards. Always send it for `"credit"` gateways.
 - Do not send `action`. Saleor allows it only for staff and apps.
 
 If `data.paymentUrl` is there, save `transaction.id` (a cookie is fine) and send the shopper to that address. If not, show `data.message`.
@@ -67,7 +69,7 @@ mutation ($payment: ID!, $data: JSON) {
 
 Calling it twice is safe.
 
-**Gateways with `returnsBy: "POST"`** (Saman and AqayePardakht) send the shopper back with a form. Browsers then leave out `SameSite=Lax` cookies, so the shopper looks logged out. Accept the form and turn it into an ordinary visit first. In Next.js:
+**Gateways with `returnsBy: "POST"`** (most banks, AqayePardakht, PayPing and the instalment services) send the shopper back with a form. Browsers then leave out `SameSite=Lax` cookies, so the shopper looks logged out. Accept both ways for every gateway, and turn the form into an ordinary visit first. In Next.js:
 
 ```ts
 // app/checkout/return/route.ts — then read the parameters on /checkout/finish
