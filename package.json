@@ -10,7 +10,8 @@
     "test": "node --test 'test/*.test.ts'",
     "start": "node --env-file-if-exists=.env src/server.ts",
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "local-demo": "node --env-file=.env scripts/local-demo.ts"
   },
   "license": "UNLICENSED",
   "type": "module",

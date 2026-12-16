@@ -31,12 +31,12 @@ export const queries = {
 };
 
 export function manifest(appUrl: string) {
-  const webhook = (name: string, path: string, query: string, event: string, kind: "syncEvents" | "asyncEvents") => ({
+  const webhook = (name: string, path: string, query: string, event: string) => ({
     name,
     identifier: path,
     targetUrl: `${appUrl}/api/webhooks/${path}`,
     query,
-    [kind]: [event],
+    syncEvents: [event],
     isActive: true,
   });
   return {
@@ -70,10 +70,10 @@ export function manifest(appUrl: string) {
       },
     ],
     webhooks: [
-      webhook("List gateways", "gateway-initialize", queries.gatewayInitialize, "PAYMENT_GATEWAY_INITIALIZE_SESSION", "syncEvents"),
-      webhook("Open payment", "transaction-initialize", queries.transactionInitialize, "TRANSACTION_INITIALIZE_SESSION", "syncEvents"),
-      webhook("Finish payment", "transaction-process", queries.transactionProcess, "TRANSACTION_PROCESS_SESSION", "syncEvents"),
-      webhook("Refund payment", "transaction-refund", queries.transactionRefund, "TRANSACTION_REFUND_REQUESTED", "asyncEvents"),
+      webhook("List gateways", "gateway-initialize", queries.gatewayInitialize, "PAYMENT_GATEWAY_INITIALIZE_SESSION"),
+      webhook("Open payment", "transaction-initialize", queries.transactionInitialize, "TRANSACTION_INITIALIZE_SESSION"),
+      webhook("Finish payment", "transaction-process", queries.transactionProcess, "TRANSACTION_PROCESS_SESSION"),
+      webhook("Refund payment", "transaction-refund", queries.transactionRefund, "TRANSACTION_REFUND_REQUESTED"),
     ],
   };
 }
