@@ -40,6 +40,18 @@ export async function saveOwnSettings(api: SaleorApi, token: string, appId: stri
   if (result.errors[0]) throw new SaleorError(result.errors[0].message);
 }
 
+/** The payments already charged with this reference. Saleor sets a payment's own reference only once it is charged. */
+export async function chargedWith(api: SaleorApi, token: string, pspReference: string) {
+  const { transactions } = await api<{ transactions: { edges: { node: { id: string } }[] } }>(
+    token,
+    `query($reference: String!) {
+      transactions(first: 5, where: { pspReference: { eq: $reference } }) { edges { node { id } } }
+    }`,
+    { reference: pspReference },
+  );
+  return transactions.edges.map(({ node }) => node.id);
+}
+
 export interface ListedPayment {
   id: string;
   createdAt: string;

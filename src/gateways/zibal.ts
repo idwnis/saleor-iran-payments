@@ -14,6 +14,8 @@ export function zibal(fetcher: Fetch): Gateway {
     postJson(fetcher, `${HOST}/v1/${action}`, { merchant: merchantOf(account), ...body });
 
   return {
+    returnsBy: "GET",
+
     async open(input) {
       const answer = await call(input, "request", {
         amount: input.amount,

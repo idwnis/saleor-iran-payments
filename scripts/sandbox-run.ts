@@ -1,6 +1,7 @@
 /**
- * Real payments through Saleor and Zibal's test gateway, where no money moves.
- * Needs a LOCAL Saleor prepared by `npm run local-demo`, with Zibal on and in test mode.
+ * Real payments through Saleor and the test modes of the gateways, where no money moves.
+ * Needs a LOCAL Saleor prepared by `npm run local-demo`. Zarinpal is left out because its test page asks for a
+ * security code, and Saman because it has no test mode.
  */
 import assert from "node:assert/strict";
 
@@ -39,26 +40,60 @@ async function newCheckout(variant: string): Promise<string> {
 const owed = async (id: string) =>
   0 - (await saleor(`query($id: ID!) { checkout(id: $id) { totalBalance { amount } } }`, { id })).checkout.totalBalance.amount;
 
-async function open(checkout: string, amount: number) {
+async function open(checkout: string, amount: number, gateway = "zibal") {
   const { transactionInitialize: answer } = await saleor(
     `mutation($id: ID!, $amount: PositiveDecimal, $gateway: PaymentGatewayToInitialize!) {
       transactionInitialize(id: $id, amount: $amount, paymentGateway: $gateway) {
         transaction { id } transactionEvent { type message } data errors { message } } }`,
-    { id: checkout, amount, gateway: { id: APP, data: { gateway: "zibal", returnUrl: RETURN_URL } } },
+    { id: checkout, amount, gateway: { id: APP, data: { gateway, returnUrl: RETURN_URL } } },
   );
   return { payment: answer.transaction.id as string, ...answer.transactionEvent, url: answer.data.paymentUrl as string | undefined };
 }
 
-/** Presses "successful" or "failed" on Zibal's test page and returns what Zibal adds to the return address. */
-async function atZibal(url: string, button: "pay" | "cancel") {
-  const page = await (await fetch(url)).text();
-  const link = /https:\/\/gateway\.zibal\.ir\/redirect\/[0-9a-f]+/.exec(page)?.[0];
-  assert.ok(link, "Zibal's test page has changed");
-  const last = await (await fetch(button === "pay" ? link : `${link}?cancel=1`)).text();
-  const back = last.replaceAll("&amp;", "&").match(/http:\/\/localhost[^"'\s<\\]+trackId=[^"'\s<\\]+/)?.[0];
-  assert.ok(back, "Zibal's last page has changed");
-  return Object.fromEntries(new URL(back).searchParams);
-}
+/* ---------- the gateways' test pages: press a button, return what comes back to the shop ---------- */
+
+type Button = "pay" | "cancel";
+const text = async (url: string, init?: RequestInit) => {
+  const response = await fetch(url, { redirect: "manual", ...init });
+  return { body: (await response.text()).replaceAll("&amp;", "&"), location: response.headers.get("location") ?? "", response };
+};
+const inputs = (page: string) =>
+  Object.fromEntries(
+    [...page.matchAll(/<input\b[^>]*>/g)].map(([tag]) => [/name=["']([^"']*)/.exec(tag)?.[1] ?? "", /value=["']([^"']*)/.exec(tag)?.[1] ?? ""]),
+  );
+const form = (fields: Record<string, string>, cookie = ""): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
+  body: new URLSearchParams(fields).toString(),
+});
+const queryOf = (address: string) => Object.fromEntries(new URL(address).searchParams);
+
+const testPages: Record<string, (url: string, button: Button) => Promise<Record<string, string>>> = {
+  async zibal(url, button) {
+    const link = /https:\/\/gateway\.zibal\.ir\/redirect\/[0-9a-f]+/.exec((await text(url)).body)?.[0];
+    const { body } = await text(button === "pay" ? link! : `${link}?cancel=1`);
+    return queryOf(/http:\/\/localhost[^"'\s<\\]+trackId=[^"'\s<\\]+/.exec(body)![0]);
+  },
+  async aqayepardakht(url, button) {
+    const page = inputs((await text(url)).body);
+    const { body } = await text("https://panel.aqayepardakht.ir/callback/sandbox", form({ ...page, status: button === "pay" ? "1" : "2" }));
+    return inputs(body);
+  },
+  async shepa(url, button) {
+    const { body, response } = await text(url);
+    const cookie = response.headers.getSetCookie().map((one) => one.split(";")[0]).join("; ");
+    const [pay, cancel] = body.split("<form").slice(1).map(inputs);
+    return queryOf((await text("https://sandbox.shepa.com/api/v1/callback", form(button === "pay" ? pay! : cancel!, cookie))).location);
+  },
+  async bitpay(url, button) {
+    // BitPay's test page has no cancel button; a shopper who gives up comes back with nothing.
+    return button === "pay" ? queryOf((await text(url, form({ method: "get" }))).location) : {};
+  },
+  async novinopay(url, button) {
+    return queryOf((await text(url.replace("StartPay", "CallBack") + (button === "pay" ? "/success" : "/failed"))).location);
+  },
+};
+const atZibal = testPages.zibal!;
 
 async function finish(payment: string, data: object) {
   const { transactionProcess: answer } = await saleor(
@@ -137,4 +172,23 @@ const [cheap, expensive] = [variants[0].id, variants.at(-1).id];
   const { order } = await complete(checkout);
   assert.ok(order);
   step(`an order of ${(total / 10).toLocaleString("en")} toman was paid in ${parts} parts: order ${order.number}`);
+}
+
+for (const [gateway, press] of Object.entries(testPages)) {
+  const cancelled = await newCheckout(cheap);
+  const total = await owed(cancelled);
+  const given = await open(cancelled, total, gateway);
+  assert.ok(given.url, `${gateway}: ${given.message}`);
+  assert.equal((await finish(given.payment, await press(given.url, "cancel"))).type, "CHARGE_FAILURE");
+  assert.equal(await owed(cancelled), total);
+
+  const checkout = await newCheckout(cheap);
+  const { payment, url } = await open(checkout, total, gateway);
+  const returned = await press(url!, "pay");
+  const paid = await finish(payment, returned);
+  assert.equal(paid.type, "CHARGE_SUCCESS", `${gateway}: ${paid.message}`);
+  await finish(payment, returned);
+  assert.equal(await owed(checkout), 0);
+  const { order } = await complete(checkout);
+  step(`${gateway}: cancelled, then paid, refreshed and placed order ${order.number}`);
 }

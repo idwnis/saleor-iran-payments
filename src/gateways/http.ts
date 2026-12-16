@@ -1,20 +1,28 @@
 export type Fetch = typeof fetch;
-/** Saleor waits 18 seconds for this app, so a gateway gets less than that. */
-const TIMEOUT_MS = 10_000;
+/** Saleor waits 18 seconds for this app, and Saman may need two calls. */
+const TIMEOUT_MS = 8_000;
 
 /** Sends JSON and returns the JSON answer, or null when there was no usable answer. */
 export async function postJson(fetcher: Fetch, url: string, body: unknown): Promise<Record<string, unknown> | null> {
+  const answer = await send(fetcher, url, JSON.stringify(body), "application/json");
+  return typeof answer === "object" && answer !== null ? (answer as Record<string, unknown>) : null;
+}
+
+/** Sends a form and returns the JSON answer, or null when there was no usable answer. */
+export const postForm = (fetcher: Fetch, url: string, fields: Record<string, string>): Promise<unknown> =>
+  send(fetcher, url, new URLSearchParams(fields).toString(), "application/x-www-form-urlencoded");
+
+async function send(fetcher: Fetch, url: string, body: string, type: string): Promise<unknown> {
   try {
     const response = await fetcher(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(body),
+      headers: { "Content-Type": type, Accept: "application/json" },
+      body,
       signal: AbortSignal.timeout(TIMEOUT_MS),
       redirect: "error",
     });
     if (response.status >= 500) return null;
-    const answer: unknown = await response.json();
-    return typeof answer === "object" && answer !== null ? (answer as Record<string, unknown>) : null;
+    return (await response.json()) as unknown;
   } catch {
     return null;
   }

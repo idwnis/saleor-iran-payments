@@ -8,7 +8,7 @@ import type { Gateways } from "./gateways/index.ts";
 import { APP_IDENTIFIER, manifest } from "./manifest.ts";
 import { dashboardPage } from "./pages.ts";
 import { finishPayment, gatewayList, openPayment, readReference, refundPayment } from "./payments.ts";
-import { listPayments, orderPayments, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
+import { chargedWith, listPayments, orderPayments, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
 import type { Installation, InstallationStore } from "./saleor/installation.ts";
 import { checkStaff, isSignedBySaleor } from "./saleor/keys.ts";
 import {
@@ -39,7 +39,7 @@ interface WebhookEvent {
   merchantReference?: string;
   action?: { amount: number; currency: string };
   sourceObject?: { channel?: { currencyCode: string }; totalBalance?: Amount };
-  transaction?: { pspReference: string; chargedAmount?: Amount; events: { pspReference: string }[] };
+  transaction?: { id?: string; pspReference: string; chargedAmount?: Amount; events: { pspReference: string }[] };
 }
 
 const sameAddress = (a: string | undefined, b: string) => {
@@ -63,7 +63,8 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
   app.use("*", async (c, next) => {
     await next();
     c.header("X-Content-Type-Options", "nosniff");
-    c.header("Referrer-Policy", "no-referrer");
+    // Saman opens only for shoppers whose browser says which shop they come from.
+    c.header("Referrer-Policy", c.req.path.startsWith("/test-shop") ? "strict-origin-when-cross-origin" : "no-referrer");
   });
   app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
   app.get("/health", (c) => c.json({ status: "ok" }));
@@ -108,19 +109,23 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
     merchantReference: merchantReference ?? "",
     data,
   });
-  const referenceOf = ({ transaction }: WebhookEvent) =>
-    [transaction?.pspReference, ...(transaction?.events ?? []).map((event) => event.pspReference)].find((text) =>
-      readReference(text),
-    ) ?? null;
+  const referencesOf = ({ transaction }: WebhookEvent) => (transaction?.events ?? []).map((event) => event.pspReference);
+  /** When Saleor cannot be asked, the error makes Saleor record "no answer", and the payment can be retried. */
+  const isUsedElsewhere = (transactionId: string | undefined) => async (pspReference: string) => {
+    const installation = await store.get();
+    if (!installation) throw new SaleorError("The app is not installed.");
+    return (await chargedWith(api, installation.token, pspReference)).some((id) => id !== transactionId);
+  };
 
   webhook("gateway-initialize", ({ sourceObject }, settings) =>
-    gatewayList(settings, sourceObject?.channel?.currencyCode ?? ""),
+    gatewayList(gateways, settings, sourceObject?.channel?.currencyCode ?? ""),
   );
   webhook("transaction-initialize", (event, settings) => openPayment(gateways, settings, request(event)));
   webhook("transaction-process", (event, settings) =>
     finishPayment(gateways, settings, {
       ...request(event),
-      pspReference: referenceOf(event),
+      references: referencesOf(event),
+      isUsedElsewhere: isUsedElsewhere(event.transaction?.id),
       // Saleor's balance is "paid minus total", so what is owed is below zero.
       owed: -(event.sourceObject?.totalBalance?.amount ?? 0),
     }),
@@ -129,7 +134,7 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
     refundPayment(gateways, settings, {
       amount: event.action?.amount ?? 0,
       charged: event.transaction?.chargedAmount?.amount ?? 0,
-      pspReference: referenceOf(event),
+      pspReference: event.transaction?.pspReference ?? null,
     }),
   );
 

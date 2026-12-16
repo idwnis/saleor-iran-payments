@@ -99,3 +99,23 @@ else {
   const { appsInstallations, apps: now } = await saleor(`{ appsInstallations { status message } apps(first: 50) { edges { node { identifier isActive } } } }`);
   console.log("Installing:", JSON.stringify({ appsInstallations, apps: now.edges.map(({ node }: any) => node) }));
 }
+
+/* ---------- every gateway that has a test mode, switched on in test mode ---------- */
+
+const installed = (await saleor(`{ apps(first: 50) { edges { node { id identifier } } } }`)).apps.edges
+  .map(({ node }: any) => node)
+  .find(({ identifier }: any) => identifier === "saleor.iran-payments");
+const { app } = await saleor(`query($id: ID!) { app(id: $id) { accessToken } }`, { id: installed.id });
+const asStaff = { Authorization: `Bearer ${app.accessToken}`, "Content-Type": "application/json" };
+const settings = (await (await fetch(`${APP_URL}/api/settings`, { headers: asStaff })).json()) as any;
+const testable = Object.entries<any>(settings.gateways).filter(([, gateway]) => gateway.hasTestMode);
+const saved = await fetch(`${APP_URL}/api/settings`, {
+  method: "PUT",
+  headers: asStaff,
+  body: JSON.stringify({
+    gateways: Object.fromEntries(testable.map(([id]) => [id, { enabled: true, testMode: true }])),
+    returnOrigins: [...settings.returnOrigins, APP_URL],
+  }),
+});
+if (!saved.ok) throw new Error(`The settings were not saved: ${await saved.text()}`);
+console.log("In test mode:", testable.map(([id]) => id).join(", "));

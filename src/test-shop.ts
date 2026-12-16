@@ -170,6 +170,13 @@ export function addTestShop(app: Hono, config: Config) {
     return c.redirect(answer.data.paymentUrl);
   });
 
+  // Some gateways send the shopper back with a form. The browser then leaves out SameSite=Lax cookies, so the
+  // shop first turns it into an ordinary visit to its own page.
+  app.post(`${PATH}/return`, async (c) => {
+    const fields = Object.fromEntries(Object.entries(await c.req.parseBody()).map(([name, value]) => [name, String(value)]));
+    return c.redirect(`${PATH}/return?${new URLSearchParams(fields)}`, 303);
+  });
+
   app.get(`${PATH}/return`, async (c) => {
     const id = getCookie(c, "test-checkout");
     const payment = getCookie(c, "test-payment");

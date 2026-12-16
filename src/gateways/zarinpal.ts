@@ -50,6 +50,8 @@ export function zarinpal(fetcher: Fetch): Gateway {
     );
 
   return {
+    returnsBy: "GET",
+
     async open(input) {
       const answer = await call(input, "request", {
         amount: input.amount,

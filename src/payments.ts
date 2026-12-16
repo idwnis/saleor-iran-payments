@@ -19,7 +19,7 @@ export const writeReference = (id: GatewayId, testMode: boolean, reference: stri
   `${id}${testMode ? "-test" : ""}:${reference}`;
 
 export function readReference(text: string | null | undefined) {
-  const [, id, test, reference] = /^([a-z]+)(-test)?:([\w-]+)$/.exec(text ?? "") ?? [];
+  const [, id, test, reference] = /^([a-z]+)(-test)?:([\w+/=.-]+)$/.exec(text ?? "") ?? [];
   return isGatewayId(id) && reference ? { id, testMode: test !== undefined, reference } : null;
 }
 
@@ -59,17 +59,17 @@ export const toman = (rials: number) => `${Math.floor(rials / 10).toLocaleString
 
 /* ---------- which gateways are there ---------- */
 
-export function gatewayList(settings: Settings, currency: string) {
-  const gateways =
+export function gatewayList(gateways: Gateways, settings: Settings, currency: string) {
+  const list =
     currency === CURRENCY
       ? gatewayIds
           .filter((id) => settings.gateways[id].enabled)
           .map((id) => {
             const { name, maxAmount, testMode } = settings.gateways[id];
-            return { id, name, maxAmount, testMode };
+            return { id, name, maxAmount, testMode, returnsBy: gateways[id].returnsBy };
           })
       : [];
-  return { data: { currency: CURRENCY, gateways } };
+  return { data: { currency: CURRENCY, gateways: list } };
 }
 
 /* ---------- opening a payment ---------- */
@@ -122,24 +122,32 @@ export async function openPayment(gateways: Gateways, settings: Settings, reques
 /* ---------- finishing a payment ---------- */
 
 export interface FinishRequest extends PaymentRequest {
-  /** The reference Saleor saved when the payment was opened. */
-  pspReference: string | null;
+  /** The references Saleor saved for this payment, the one from opening first. */
+  references: string[];
   /** What the checkout or order still owes. */
   owed: number;
+  /** Whether another payment in Saleor was already charged with this reference. */
+  isUsedElsewhere(pspReference: string): Promise<boolean>;
 }
 
 export const TRACKING_PREFIX = "کد رهگیری";
 
 export async function finishPayment(gateways: Gateways, settings: Settings, request: FinishRequest) {
-  const { amount, pspReference, owed, merchantReference } = request;
-  const payment = readReference(pspReference);
-  if (!payment || !pspReference) return refuse(amount, "reference", "این پرداخت پیدا نشد");
+  const { amount, references, owed, merchantReference } = request;
+  const saved = references.map(readReference).filter((reference) => reference !== null);
+  const [payment] = saved;
+  if (!payment) return refuse(amount, "reference", "این پرداخت پیدا نشد");
+  const write = (reference: string) => writeReference(payment.id, payment.testMode, reference);
 
   const account = settings.gateways[payment.id];
   const gateway = gateways[payment.id];
-  const fail = (code: string, message: string) => ({ ...refuse(amount, code, message), pspReference });
+  const fail = (code: string, message: string) => ({
+    ...refuse(amount, code, message),
+    pspReference: write(payment.reference),
+  });
+  const returned = asObject(request.data);
 
-  if (gateway.wasCancelled(asObject(request.data))) return fail("cancelled", "پرداخت لغو شد یا ناموفق بود");
+  if (gateway.wasCancelled(returned)) return fail("cancelled", "پرداخت لغو شد یا ناموفق بود");
   // Not confirming is what sends the money back to the shopper.
   if (amount > owed) {
     return fail("changed", "سبد خرید تغییر کرده یا پرداخت دیگری ثبت شده است؛ این پرداخت تأیید نشد و مبلغ آن بازمی‌گردد");
@@ -151,8 +159,12 @@ export async function finishPayment(gateways: Gateways, settings: Settings, requ
     reference: payment.reference,
     amount,
     orderReference: orderReference(merchantReference),
+    returned,
+    savedReferences: saved.map(({ reference }) => reference),
+    isUsedElsewhere: (reference) => request.isUsedElsewhere(write(reference)),
   });
   if (confirmed.status === "failed") return fail("not_paid", confirmed.reason);
+  const pspReference = write(confirmed.reference ?? payment.reference);
   if (confirmed.status === "unknown") {
     const message = `${account.name} هنوز پاسخ نداده است. کمی بعد دوباره بررسی کنید`;
     return { result: "CHARGE_ACTION_REQUIRED", amount, pspReference, message, data: { code: "retry", message } };

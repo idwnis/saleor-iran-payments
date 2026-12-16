@@ -18,6 +18,7 @@ function fake(confirmed: ConfirmResult = PAID, reversed: ReverseResult = { statu
     return result;
   };
   const gateway = {
+    returnsBy: "GET" as const,
     open: note("open", { status: "opened" as const, reference: "S1", paymentUrl: "https://bank/S1" }),
     confirm: note("confirm", confirmed),
     wasCancelled: ({ Status }: Record<string, unknown>) => Status === "NOK",
@@ -32,14 +33,20 @@ const opening = {
   merchantReference: "T1",
   data: { gateway: "zarinpal", returnUrl: "https://shop.ir/checkout?id=1" } as Record<string, unknown>,
 };
-const finishing = { ...opening, data: { Status: "OK" }, pspReference: "zarinpal-test:S1", owed: 5_000_000 };
+const finishing = {
+  ...opening,
+  data: { Status: "OK" } as Record<string, unknown>,
+  references: ["", "zarinpal-test:S1"],
+  owed: 5_000_000,
+  isUsedElsewhere: async () => false,
+};
 const codeOf = (answer: { data?: object }) => (answer.data as { code?: string }).code;
 
 test("only enabled gateways are offered, and only for rials", () => {
   const onlyZibal = applyChanges(settings, { gateways: { zarinpal: { enabled: false } } });
-  assert.deepEqual(gatewayList(onlyZibal, "IRR").data.gateways.map(({ id }) => id), ["zibal"]);
-  assert.deepEqual(gatewayList(settings, "USD").data.gateways, []);
-  assert.ok(!JSON.stringify(gatewayList(settings, "IRR")).includes("merchant"));
+  assert.deepEqual(gatewayList(fake().gateways, onlyZibal, "IRR").data.gateways.map(({ id }) => id), ["zibal"]);
+  assert.deepEqual(gatewayList(fake().gateways, settings, "USD").data.gateways, []);
+  assert.ok(!JSON.stringify(gatewayList(fake().gateways, settings, "IRR")).includes("merchant"));
 });
 
 test("opening returns the payment page and remembers gateway and mode", async () => {
@@ -80,7 +87,7 @@ test("the reference comes from Saleor, whatever the shopper sends", async () => 
   const { gateways, calls } = fake();
   await finishPayment(gateways, settings, { ...finishing, data: { Status: "OK", Authority: "S-other" } });
   assert.equal(calls[0]![1].reference, "S1");
-  assert.equal(codeOf(await finishPayment(gateways, settings, { ...finishing, pspReference: null })), "reference");
+  assert.equal(codeOf(await finishPayment(gateways, settings, { ...finishing, references: ["", "stripe_1"] })), "reference");
 });
 
 test("switching test mode does not change a payment that is already open", async () => {
@@ -132,7 +139,7 @@ test("refunds are for the whole payment, and only through Zarinpal", async () =>
 
 test("references and mobile numbers are read strictly", () => {
   assert.deepEqual(readReference("zibal:123"), { id: "zibal", testMode: false, reference: "123" });
-  for (const text of ["", null, "stripe:1", "zibal", "zibal:a/b", "zibal:1 2"]) assert.equal(readReference(text), null);
+  for (const text of ["", null, "stripe:1", "zibal", "zibal:a?b", "zibal:1 2"]) assert.equal(readReference(text), null);
   for (const mobile of ["۰۹۱۲۱۲۳۴۵۶۷", "+98 912 123 4567", "00989121234567", 9121234567]) {
     assert.equal(cleanMobile(mobile), "09121234567");
   }

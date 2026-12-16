@@ -21,7 +21,7 @@ export const queries = {
   } } }`,
   transactionProcess: `subscription { event { ... on TransactionProcessSession {
     ${RECIPIENT} data merchantReference action { amount currency }
-    transaction { pspReference events { pspReference } }
+    transaction { id pspReference events { pspReference } }
     ${OWED}
   } } }`,
   transactionRefund: `subscription { event { ... on TransactionRefundRequested {
@@ -43,7 +43,7 @@ export function manifest(appUrl: string) {
     id: APP_IDENTIFIER,
     name: "درگاه‌های پرداخت ایرانی",
     version: APP_VERSION,
-    about: "پرداخت با زرین‌پال و زیبال، با تنظیمات داخل داشبورد. Zarinpal and Zibal payments, set up inside the dashboard.",
+    about: "پرداخت با زرین‌پال، زیبال، بانک سامان و درگاه‌های دیگر، با تنظیمات داخل داشبورد. Iranian payment gateways, set up inside the dashboard.",
     author: "idwnis",
     permissions: ["HANDLE_PAYMENTS"],
     appUrl: `${appUrl}/dashboard`,

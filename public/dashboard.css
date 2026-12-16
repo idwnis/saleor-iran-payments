@@ -70,9 +70,20 @@ a { color: var(--accent); }
 .tabs button[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 600; }
 
 /* ---------- settings ---------- */
-.group { padding: 20px 0; border-bottom: 1px solid var(--line); }
+.group { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .group:first-of-type { padding-top: 0; }
-.group-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; border-radius: 6px; }
+summary::-webkit-details-marker { display: none; }
+summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 6px;
+  border: solid var(--text-2);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+[open] > summary::after { transform: rotate(-135deg) translate(-3px, -3px); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
 .wide { grid-column: 1 / -1; }
 .field { display: grid; gap: 4px; align-content: start; }

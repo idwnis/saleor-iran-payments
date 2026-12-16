@@ -100,6 +100,7 @@ const toggle = (label, checked, onchange) => {
 function showError({ field: name, code }) {
   const control = document.getElementById(name);
   const box = document.getElementById(`${name}-error`);
+  if (control?.closest("details")) control.closest("details").open = true;
   if (!control || !box) return toast("error", t.errors[code] ?? t.errors.other);
   box.textContent = t.errors[code] ?? t.errors.other;
   control.setAttribute("aria-invalid", "true");
@@ -152,17 +153,26 @@ function gatewayGroup(id, saved, isChanged) {
     check.disabled = false;
   });
 
+  const state = !saved.enabled ? "off" : saved.testMode ? "test" : "on";
   const element = h(
-    "section",
-    { className: "group" },
-    h("div", { className: "group-head" }, h("h2", {}, t.gateways[id]), enabled.element),
+    "details",
+    { className: "group", open: saved.enabled },
+    h(
+      "summary",
+      {},
+      h("h2", {}, t.gateways[id]),
+      h("span", { className: `status ${{ off: "plain", on: "good", test: "wait" }[state]}` }, t.state[state]),
+    ),
     h(
       "div",
       { className: "fields" },
-      field({ id: `${id}.merchant`, label: t.merchant, hint: t.merchantHint[id], control: merchant }),
+      h("div", { className: "wide" }, enabled.element),
+      field({ id: `${id}.merchant`, label: t.merchant[id], hint: t.merchantHint[id], control: merchant }),
       field({ id: `${id}.name`, label: t.name, control: name }),
       field({ id: `${id}.maxAmount`, label: t.max, hint: t.maxHint, control: max }),
-      h("div", { className: "field" }, testMode.element, h("p", { className: "hint" }, t.testHint)),
+      saved.hasTestMode
+        ? h("div", { className: "field" }, testMode.element, h("p", { className: "hint" }, t.testHint))
+        : h("p", { className: "hint" }, t.noTest),
       h("div", { className: "row wide" }, check, answer),
     ),
   );
@@ -185,12 +195,11 @@ async function settingsTab(box) {
   origins.spellcheck = false;
   let atStart = "";
   const read = () => ({
-    gateways: { zarinpal: zarinpal.read(), zibal: zibal.read() },
+    gateways: Object.fromEntries(groups.map(([id, group]) => [id, group.read()])),
     returnOrigins: origins.value.split("\n"),
   });
   const isChanged = () => JSON.stringify(read()) !== atStart;
-  const zarinpal = gatewayGroup("zarinpal", saved.gateways.zarinpal, isChanged);
-  const zibal = gatewayGroup("zibal", saved.gateways.zibal, isChanged);
+  const groups = Object.entries(saved.gateways).map(([id, gateway]) => [id, gatewayGroup(id, gateway, isChanged)]);
   const save = h("button", { type: "submit", className: "btn primary" }, t.save);
 
   const form = h(
@@ -214,8 +223,7 @@ async function settingsTab(box) {
         save.textContent = t.save;
       },
     },
-    zarinpal.element,
-    zibal.element,
+    groups.map(([, group]) => group.element),
     h(
       "section",
       { className: "group" },
@@ -240,7 +248,7 @@ function describe(payment) {
     status,
     tone: { paid: "good", failed: "bad", waiting: "wait", refunded: "plain" }[status],
     reason: status === "failed" || last?.type === "REFUND_FAILURE" ? last?.message : "",
-    tracking: /\d+$/.exec(success?.message ?? "")?.[0] ?? "",
+    tracking: /\S+$/.exec(success?.message ?? "")?.[0] ?? "",
   };
 }
 const badge = ({ status, tone }) => h("span", { className: `status ${tone}` }, t.status[status]);
