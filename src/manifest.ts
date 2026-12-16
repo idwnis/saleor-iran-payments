@@ -11,6 +11,19 @@ const OWED = `sourceObject {
   ... on Order { totalBalance { amount } }
 }`;
 
+/** Only instalment services are told what is being bought. */
+const CART = `sourceObject {
+  __typename
+  ... on Checkout {
+    shippingPrice { gross { amount } } discount { amount }
+    lines { quantity totalPrice { gross { amount } } variant { id name product { name category { name } } } }
+  }
+  ... on Order {
+    shippingPrice { gross { amount } } discounts { amount { amount } }
+    lines { quantity productName variantName totalPrice { gross { amount } } variant { id product { category { name } } } }
+  }
+}`;
+
 export const queries = {
   gatewayInitialize: `subscription { event { ... on PaymentGatewayInitializeSession {
     ${RECIPIENT}
@@ -18,6 +31,7 @@ export const queries = {
   } } }`,
   transactionInitialize: `subscription { event { ... on TransactionInitializeSession {
     ${RECIPIENT} data merchantReference action { amount currency }
+    ${CART}
   } } }`,
   transactionProcess: `subscription { event { ... on TransactionProcessSession {
     ${RECIPIENT} data merchantReference action { amount currency }

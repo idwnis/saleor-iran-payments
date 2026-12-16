@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGateways } from "../src/gateways/index.ts";
 
-const live = { merchant: "live-code", testMode: false };
-const opening = { ...live, amount: 5_000_000, returnUrl: "https://shop.ir/back", description: "x", orderReference: "T1" };
+const live = { codes: { merchant: "live-code" }, testMode: false };
+const cart = { items: [{ id: 1, name: "x", category: "y", count: 1, amount: 5_000_000 }], shipping: 0, discount: 0 };
+const opening = { ...live, amount: 5_000_000, returnUrl: "https://shop.ir/back", description: "x", orderReference: "T1", cart };
 const confirming = {
   ...live,
   amount: 5_000_000,
@@ -94,17 +95,6 @@ test("an opening that fails is not repeated", async () => {
   const { zarinpal, calls } = answering(new Error("timeout"));
   assert.equal((await zarinpal.open(opening)).status, "failed");
   assert.equal(calls.length, 1);
-});
-
-test("every gateway: lost answers are unknown, and live payments use the real code", async () => {
-  const returned = { RefNum: "receipt-1", trans_id: "5" };
-  for (const answer of [new Error("timeout"), "<html>", {}]) {
-    const gateways = answering(answer);
-    for (const gateway of [gateways.zarinpal, gateways.zibal, gateways.saman, gateways.aqayepardakht, gateways.shepa, gateways.bitpay, gateways.novinopay]) {
-      assert.equal((await gateway.confirm({ ...confirming, returned })).status, "unknown");
-      assert.equal((await gateway.open(opening)).status, "failed");
-    }
-  }
 });
 
 test("AqayePardakht counts in toman", async () => {

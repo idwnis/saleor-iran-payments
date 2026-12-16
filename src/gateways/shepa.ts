@@ -3,7 +3,7 @@ import { type Fetch, postJson, readCard } from "./http.ts";
 import type { Account, Gateway } from "./types.ts";
 
 const hostOf = ({ testMode }: Account) => `https://${testMode ? "sandbox" : "merchant"}.shepa.com`;
-const keyOf = ({ testMode, merchant }: Account) => (testMode ? "sandbox" : merchant);
+const keyOf = ({ testMode, codes }: Account) => (testMode ? "sandbox" : codes.merchant);
 
 export function shepa(fetcher: Fetch): Gateway {
   return {

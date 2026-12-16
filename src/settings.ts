@@ -1,33 +1,108 @@
+import { createPublicKey } from "node:crypto";
 import { latinDigits } from "./digits.ts";
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const ANY_CODE = /^[\w-]{3,100}$/;
+/** One thing the gateway gave the shop. Plain strings, so that the settings page can be told about them. */
+interface Code {
+  test: (value: string) => boolean;
+  /** Passwords and keys are never shown, not even their last characters. */
+  isSecret?: boolean;
+  /** Long text, such as a key file. */
+  isLong?: boolean;
+  /** The only possible values; the first is the default. */
+  options?: string[];
+}
+const matches = (pattern: RegExp, more: Omit<Code, "test"> = {}): Code => ({ test: (value) => pattern.test(value), ...more });
+const code = matches(/^[\w-]{3,100}$/);
+const token = matches(/^[\w.~+/=-]{8,4000}$/, { isSecret: true, isLong: true });
+const number = matches(/^\d{3,20}$/);
+const secret = matches(/^.{1,200}$/, { isSecret: true });
+const user = matches(/^\S{1,100}$/);
+const isPublicKey = (value: string) => {
+  try {
+    return createPublicKey(value).asymmetricKeyType === "rsa";
+  } catch {
+    return false;
+  }
+};
+
+interface Entry {
+  name: string;
+  codes: Record<string, Code>;
+  /** "credit": the shopper pays in instalments. */
+  kind?: "credit";
+  hasTestMode?: boolean;
+  maxAmount?: number;
+}
 /** 100 million toman: the largest single payment Zarinpal (error -41) and AqayePardakht (error -5) accept. */
 const HUNDRED_MILLION_TOMAN = 1_000_000_000;
+const login = { username: user, password: secret, clientId: user, clientSecret: secret };
 
 /** Everything the settings need to know about a gateway. The order is the order on the settings page. */
 const catalog = {
-  zarinpal: { name: "زرین‌پال", format: UUID, hasTestMode: true, maxAmount: HUNDRED_MILLION_TOMAN },
-  zibal: { name: "زیبال", format: ANY_CODE, hasTestMode: true, maxAmount: null },
-  saman: { name: "بانک سامان", format: /^\d{4,15}$/, hasTestMode: false, maxAmount: null },
-  aqayepardakht: { name: "آقای پرداخت", format: ANY_CODE, hasTestMode: true, maxAmount: HUNDRED_MILLION_TOMAN },
-  shepa: { name: "شپا", format: ANY_CODE, hasTestMode: true, maxAmount: null },
-  bitpay: { name: "بیت‌پی", format: ANY_CODE, hasTestMode: true, maxAmount: null },
-  novinopay: { name: "نوینوپی", format: ANY_CODE, hasTestMode: true, maxAmount: null },
-} satisfies Record<string, { name: string; format: RegExp; hasTestMode: boolean; maxAmount: number | null }>;
+  zarinpal: {
+    name: "زرین‌پال",
+    codes: { merchant: matches(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i) },
+    hasTestMode: true,
+    maxAmount: HUNDRED_MILLION_TOMAN,
+  },
+  zibal: { name: "زیبال", codes: { merchant: code }, hasTestMode: true },
+  aqayepardakht: { name: "آقای پرداخت", codes: { merchant: code }, hasTestMode: true, maxAmount: HUNDRED_MILLION_TOMAN },
+  shepa: { name: "شپا", codes: { merchant: code }, hasTestMode: true },
+  bitpay: { name: "بیت‌پی", codes: { merchant: code }, hasTestMode: true },
+  novinopay: { name: "نوینوپی", codes: { merchant: code }, hasTestMode: true },
+  nextpay: { name: "نکست‌پی", codes: { merchant: code } },
+  payping: { name: "پی‌پینگ", codes: { merchant: token } },
+  vandar: { name: "وندار", codes: { merchant: code } },
+  saman: { name: "بانک سامان", codes: { merchant: matches(/^\d{4,15}$/) } },
+  mellat: { name: "بانک ملت", codes: { terminal: number, username: user, password: secret } },
+  sadad: {
+    name: "بانک ملی (سداد)",
+    codes: {
+      merchant: number,
+      terminal: number,
+      key: { test: (value) => [16, 24].includes(Buffer.from(value, "base64").length), isSecret: true },
+    },
+  },
+  parsian: { name: "بانک پارسیان", codes: { merchant: code } },
+  pasargad: {
+    name: "بانک پاسارگاد",
+    codes: {
+      terminal: number,
+      username: user,
+      password: secret,
+      server: matches(/^dorsa[12]$/, { options: ["dorsa1", "dorsa2"] }),
+    },
+  },
+  saderat: { name: "بانک صادرات", codes: { merchant: number } },
+  eghtesadnovin: { name: "بانک اقتصاد نوین", codes: { merchant: code } },
+  irankish: {
+    name: "ایران‌کیش",
+    codes: {
+      terminal: matches(/^\d{8}$/),
+      acceptor: number,
+      password: matches(/^([0-9a-f]{2}){4,32}$/i, { isSecret: true }),
+      publicKey: { test: isPublicKey, isSecret: true, isLong: true },
+    },
+  },
+  snapppay: { name: "اسنپ‌پی (اقساطی)", codes: login, kind: "credit" },
+  torobpay: { name: "ترب‌پی (اقساطی)", codes: login, kind: "credit" },
+  digipay: { name: "دیجی‌پی", codes: login, kind: "credit" },
+} satisfies Record<string, Entry>;
 
 export type GatewayId = keyof typeof catalog;
+const entry = (id: GatewayId): Entry => catalog[id];
 export const gatewayIds = Object.keys(catalog) as GatewayId[];
+export const isGatewayId = (id: unknown): id is GatewayId => gatewayIds.includes(id as GatewayId);
+export const kindOf = (id: GatewayId) => entry(id).kind ?? "card";
 /** Builds a record with one entry per gateway. */
 export const forEachGateway = <T>(make: (id: GatewayId) => T) =>
   Object.fromEntries(gatewayIds.map((id) => [id, make(id)])) as Record<GatewayId, T>;
-export const isGatewayId = (id: unknown): id is GatewayId => gatewayIds.includes(id as GatewayId);
 
 export interface GatewaySettings {
   enabled: boolean;
   /** Shown to shoppers. */
   name: string;
-  merchant: string;
+  codes: Record<string, string>;
   testMode: boolean;
   /** Largest single payment in rials; null means the shop sets no limit. */
   maxAmount: number | null;
@@ -50,13 +125,20 @@ export class SettingsError extends Error {
   }
 }
 
+const defaultCodes = (id: GatewayId) =>
+  Object.fromEntries(
+    Object.entries(entry(id).codes).flatMap(([key, { options }]) => (options?.[0] ? [[key, options[0]]] : [])),
+  );
 export const defaultSettings = (): Settings => ({
   gateways: forEachGateway((id) => {
-    const { name, hasTestMode, maxAmount } = catalog[id];
-    return { enabled: false, name, merchant: "", testMode: hasTestMode, maxAmount };
+    const { name, hasTestMode = false, maxAmount = null } = entry(id);
+    return { enabled: false, name, codes: defaultCodes(id), testMode: hasTestMode, maxAmount };
   }),
   returnOrigins: [],
 });
+
+export const missingCodes = (id: GatewayId, { codes }: GatewaySettings) =>
+  Object.keys(entry(id).codes).filter((key) => !codes[key]);
 
 const isLocal = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1";
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -75,19 +157,29 @@ function cleanOrigin(value: unknown): string {
   return url.origin;
 }
 
+function cleanCodes(id: GatewayId, saved: Record<string, string>, input: unknown) {
+  const next = { ...saved };
+  if (!isObject(input)) return next;
+  for (const [key, { test, isSecret, isLong }] of Object.entries(entry(id).codes)) {
+    const value = input[key];
+    // An empty code means "keep the saved one", because the page never receives the full code.
+    if (typeof value !== "string" || !value.trim()) continue;
+    // A password may hold any character, so only its ends are cleaned.
+    const clean = isSecret || isLong ? value.trim() : latinDigits(value).replace(/\s/g, "");
+    if (!test(clean)) throw new SettingsError(`${id}.${key}`, "invalid_code");
+    next[key] = clean;
+  }
+  return next;
+}
+
 function cleanGateway(id: GatewayId, saved: GatewaySettings, input: unknown): GatewaySettings {
   if (!isObject(input)) return saved;
-  const next = { ...saved };
+  const next = { ...saved, codes: cleanCodes(id, saved.codes, input.codes) };
   if (typeof input.enabled === "boolean") next.enabled = input.enabled;
-  if (typeof input.testMode === "boolean") next.testMode = input.testMode && catalog[id].hasTestMode;
+  if (typeof input.testMode === "boolean") next.testMode = input.testMode && entry(id).hasTestMode === true;
   if (typeof input.name === "string") {
     next.name = input.name.trim().slice(0, 60);
     if (!next.name) throw new SettingsError(`${id}.name`, "required");
-  }
-  // An empty code means "keep the saved one", because the page never receives the full code.
-  if (typeof input.merchant === "string" && input.merchant.trim()) {
-    next.merchant = latinDigits(input.merchant).replace(/\s/g, "");
-    if (!catalog[id].format.test(next.merchant)) throw new SettingsError(`${id}.merchant`, "invalid_code");
   }
   if (input.maxAmount === null) next.maxAmount = null;
   else if (input.maxAmount !== undefined) {
@@ -95,7 +187,8 @@ function cleanGateway(id: GatewayId, saved: GatewaySettings, input: unknown): Ga
     if (!Number.isSafeInteger(amount) || amount < 10_000) throw new SettingsError(`${id}.maxAmount`, "invalid_amount");
     next.maxAmount = amount;
   }
-  if (next.enabled && !next.testMode && !next.merchant) throw new SettingsError(`${id}.merchant`, "required");
+  const [missing] = missingCodes(id, next);
+  if (next.enabled && !next.testMode && missing) throw new SettingsError(`${id}.${missing}`, "required");
   return next;
 }
 
@@ -124,16 +217,24 @@ export function parseSettings(text: string): Settings {
   };
 }
 
-/** What the settings page may see: only the end of each merchant code. */
+/** What the settings page may see: of each code only whether it is saved and, for harmless ones, its end. */
 export function publicSettings({ gateways, returnOrigins }: Settings) {
   return {
     gateways: forEachGateway((id) => {
-      const { merchant, ...rest } = gateways[id];
+      const { codes, ...rest } = gateways[id];
       return {
         ...rest,
-        merchantEnding: merchant.length >= 8 ? merchant.slice(-4) : "",
-        hasMerchant: merchant !== "",
-        hasTestMode: catalog[id].hasTestMode,
+        hasTestMode: entry(id).hasTestMode ?? false,
+        codes: Object.entries(entry(id).codes).map(([key, { isSecret = false, isLong = false, options }]) => {
+          const value = codes[key] ?? "";
+          return {
+            key,
+            isLong,
+            isSaved: value !== "",
+            ending: !isSecret && value.length >= 8 ? value.slice(-4) : "",
+            ...(options && { options, value }),
+          };
+        }),
       };
     }),
     returnOrigins,

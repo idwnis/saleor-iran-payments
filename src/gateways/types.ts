@@ -1,6 +1,14 @@
 export interface Account {
-  merchant: string;
+  /** What the gateway gave the shop: codes, user names, passwords. The names are those in settings.ts. */
+  codes: Record<string, string>;
   testMode: boolean;
+}
+
+/** Instalment services want to know what is being bought. Amounts in rials. */
+export interface Cart {
+  items: { id: number; name: string; category: string; count: number; amount: number }[];
+  shipping: number;
+  discount: number;
 }
 
 export interface OpenInput extends Account {
@@ -10,9 +18,16 @@ export interface OpenInput extends Account {
   description: string;
   orderReference: string;
   mobile?: string;
+  cart: Cart;
+}
+/** Some banks can only be entered with a form; payments.ts turns that into an ordinary address. */
+export interface EntryForm {
+  action: string;
+  fields: Record<string, string>;
 }
 export type OpenResult =
   | { status: "opened"; reference: string; paymentUrl: string }
+  | { status: "opened"; reference: string; form: EntryForm }
   | { status: "failed"; reason: string };
 
 export interface ConfirmInput extends Account {
@@ -46,8 +61,10 @@ export interface Gateway {
   returnsBy: "GET" | "POST";
   open(input: OpenInput): Promise<OpenResult>;
   confirm(input: ConfirmInput): Promise<ConfirmResult>;
-  /** Gives the whole payment back. Only gateways with a documented call have it. */
-  reverse?(input: Account & { reference: string }): Promise<ReverseResult>;
+  /** Gives the whole payment back. Only gateways with a known call have it. */
+  reverse?(input: Account & { reference: string; amount: number }): Promise<ReverseResult>;
+  /** Tells the gateway that a payment will not be confirmed, where waiting is not enough. */
+  release?(input: Account & { reference: string }): Promise<void>;
   /** Reads the parameters the gateway added to the return address. */
   wasCancelled(returned: Record<string, unknown>): boolean;
 }

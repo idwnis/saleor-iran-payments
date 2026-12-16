@@ -48,9 +48,10 @@ body {
   color: var(--text);
   font: 400 14px/1.7 Vazirmatn, Inter, system-ui, sans-serif;
 }
-h2, p, dl, dd, ul { margin: 0; padding: 0; }
+h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 h2 { font-size: 15px; font-weight: 600; }
-button, input, textarea { font: inherit; color: inherit; }
+h3 { font-size: 14px; font-weight: 600; }
+button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--accent); }
 .ltr { direction: ltr; unicode-bidi: isolate; }
 .muted { color: var(--text-2); }
@@ -70,8 +71,10 @@ a { color: var(--accent); }
 .tabs button[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 600; }
 
 /* ---------- settings ---------- */
-.group { padding: 16px 0; border-bottom: 1px solid var(--line); }
-.group:first-of-type { padding-top: 0; }
+.part { margin-bottom: 28px; }
+.part > h2 { padding-bottom: 8px; }
+.group { padding: 12px 0; border-top: 1px solid var(--line); }
+.group:last-child { border-bottom: 1px solid var(--line); }
 summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; border-radius: 6px; }
 summary::-webkit-details-marker { display: none; }
 summary::after {
@@ -91,7 +94,7 @@ summary::after {
 .field .hint, .field .error { font-size: 12.5px; }
 .hint { color: var(--text-2); }
 .error { color: var(--bad); }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--line-2);

@@ -19,13 +19,13 @@ test("encrypted text can be read back, but not after a change or with another se
 
 test("a pasted merchant code loses its spaces and Persian digits", () => {
   const persian = ` ${CODE.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]!)} `;
-  const saved = applyChanges(defaultSettings(), { gateways: { zarinpal: { merchant: persian } } });
-  assert.equal(saved.gateways.zarinpal.merchant, CODE);
+  const saved = applyChanges(defaultSettings(), { gateways: { zarinpal: { codes: { merchant: persian } } } });
+  assert.equal(saved.gateways.zarinpal.codes.merchant, CODE);
 });
 
 test("a Zarinpal code must have the right form", () => {
   assert.throws(
-    () => applyChanges(defaultSettings(), { gateways: { zarinpal: { merchant: "1234" } } }),
+    () => applyChanges(defaultSettings(), { gateways: { zarinpal: { codes: { merchant: "1234" } } } }),
     refusal("zarinpal.merchant", "invalid_code"),
   );
 });
@@ -40,8 +40,8 @@ test("a gateway without a code can only be on in test mode", () => {
 });
 
 test("an empty code keeps the saved one", () => {
-  const first = applyChanges(defaultSettings(), { gateways: { zarinpal: { merchant: CODE } } });
-  assert.equal(applyChanges(first, { gateways: { zarinpal: { merchant: "" } } }).gateways.zarinpal.merchant, CODE);
+  const first = applyChanges(defaultSettings(), { gateways: { zarinpal: { codes: { merchant: CODE } } } });
+  assert.equal(applyChanges(first, { gateways: { zarinpal: { codes: { merchant: "" } } } }).gateways.zarinpal.codes.merchant, CODE);
 });
 
 test("return addresses become origins and need https, except on this computer", () => {
@@ -60,14 +60,37 @@ test("a gateway cannot be on without a return address", () => {
   );
 });
 
-test("the settings page never receives a whole merchant code", () => {
-  const saved = applyChanges(defaultSettings(), { gateways: { zarinpal: { merchant: CODE }, zibal: { merchant: "abc12" } } });
+test("the settings page never receives a whole code, and nothing of a password", () => {
+  const saved = applyChanges(defaultSettings(), {
+    gateways: {
+      zarinpal: { codes: { merchant: CODE } },
+      zibal: { codes: { merchant: "abc12" } },
+      mellat: { codes: { terminal: "1234567", username: "shop-user", password: " pass word۱۲ " } },
+    },
+  });
+  assert.equal(saved.gateways.mellat.codes.password, "pass word۱۲");
   const shown = publicSettings(saved);
-  assert.ok(!JSON.stringify(shown).includes(CODE));
-  assert.equal(shown.gateways.zarinpal.merchantEnding, "05be");
+  for (const hidden of [CODE, "pass word", "shop-user"]) assert.ok(!JSON.stringify(shown).includes(hidden));
+  const codeOf = (id: "zarinpal" | "zibal" | "mellat", key: string) => shown.gateways[id].codes.find((one) => one.key === key);
+  assert.equal(codeOf("zarinpal", "merchant")?.ending, "05be");
   // a short code would be mostly revealed by four characters
-  assert.equal(shown.gateways.zibal.merchantEnding, "");
-  assert.equal(shown.gateways.zibal.hasMerchant, true);
+  assert.equal(codeOf("zibal", "merchant")?.ending, "");
+  assert.deepEqual(codeOf("mellat", "password"), { key: "password", isLong: false, isSaved: true, ending: "" });
+});
+
+test("every code of a gateway is needed before it can be switched on", () => {
+  const mellat = (codes: object) => ({ gateways: { mellat: { enabled: true, codes } }, returnOrigins: ["https://shop.ir"] });
+  assert.throws(
+    () => applyChanges(defaultSettings(), mellat({ terminal: "1234567", username: "u" })),
+    refusal("mellat.password", "required"),
+  );
+  const codes = { terminal: "1234567", username: "u", password: "p" };
+  assert.equal(applyChanges(defaultSettings(), mellat(codes)).gateways.mellat.enabled, true);
+});
+
+test("a gateway without a test mode never pretends to have one", () => {
+  const saved = applyChanges(defaultSettings(), { gateways: { saman: { testMode: true } } });
+  assert.equal(saved.gateways.saman.testMode, false);
 });
 
 test("settings saved by an older version get the missing defaults", () => {

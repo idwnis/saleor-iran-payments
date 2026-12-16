@@ -7,7 +7,7 @@ import { type Fetch, postJson, readCard } from "./http.ts";
 import type { Account, Gateway } from "./types.ts";
 
 const HOST = "https://gateway.zibal.ir";
-const merchantOf = ({ testMode, merchant }: Account) => (testMode ? "zibal" : merchant);
+const merchantOf = ({ testMode, codes }: Account) => (testMode ? "zibal" : codes.merchant);
 
 export function zibal(fetcher: Fetch): Gateway {
   const call = (account: Account, action: string, body: object) =>

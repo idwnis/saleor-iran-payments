@@ -3,7 +3,7 @@ import { type Fetch, postJson } from "./http.ts";
 import type { Account, Gateway } from "./types.ts";
 
 const HOST = "https://panel.aqayepardakht.ir";
-const pinOf = ({ testMode, merchant }: Account) => (testMode ? "sandbox" : merchant);
+const pinOf = ({ testMode, codes }: Account) => (testMode ? "sandbox" : codes.merchant);
 
 export function aqayepardakht(fetcher: Fetch): Gateway {
   return {

@@ -8,34 +8,22 @@
  *
  * Unconfirmed payments go back to the shopper after 30 minutes; confirmed ones can be reversed for 50 minutes.
  */
-import { type Fetch, postJson, readCard } from "./http.ts";
+import { asObject, type Fetch, postJson, readCard } from "./http.ts";
+import { receiptGuard, USED } from "./receipts.ts";
 import type { Gateway } from "./types.ts";
 
 const HOST = "https://sep.shaparak.ir";
 const VERIFY = `${HOST}/verifyTxnRandomSessionkey/ipg/VerifyTransaction`;
 const REVERSE = `${HOST}/verifyTxnRandomSessionkey/ipg/ReverseTransaction`;
 const RECEIPT = /^[\w+/=.-]{2,120}$/;
-const HOUR = 60 * 60 * 1000;
 
-const asObject = (value: unknown) => (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 const isPaid = ({ Status, State }: Record<string, unknown>) => String(Status) === "2" || State === "OK";
 
 export function saman(fetcher: Fetch): Gateway {
-  const reverse = async (merchant: string, receipt: string) =>
-    postJson(fetcher, REVERSE, { RefNum: receipt, TerminalNumber: Number(merchant) });
+  const reverse = async (terminal: string | undefined, receipt: string) =>
+    postJson(fetcher, REVERSE, { RefNum: receipt, TerminalNumber: Number(terminal) });
 
-  /**
-   * Which order each receipt was used for in the last hour. Saleor knows this for good, but only after it has
-   * saved our answer; this closes the gap when one receipt arrives for two orders at the same moment.
-   * It works because the app runs as a single process.
-   */
-  const recent = new Map<string, { order: string; at: number }>();
-  const claim = (receipt: string, order: string) => {
-    for (const [key, { at }] of recent) if (Date.now() - at > HOUR) recent.delete(key);
-    const before = recent.get(receipt);
-    if (!before) recent.set(receipt, { order, at: Date.now() });
-    return before ? (before.order === order ? "again" : "other") : "new";
-  };
+  const check = receiptGuard();
 
   return {
     returnsBy: "POST",
@@ -43,7 +31,7 @@ export function saman(fetcher: Fetch): Gateway {
     async open(input) {
       const answer = await postJson(fetcher, `${HOST}/onlinepg/onlinepg`, {
         action: "token",
-        TerminalId: input.merchant,
+        TerminalId: input.codes.merchant,
         Amount: input.amount,
         ResNum: input.orderReference,
         RedirectUrl: input.returnUrl,
@@ -68,11 +56,10 @@ export function saman(fetcher: Fetch): Gateway {
         return { status: "failed", reason: "بانک رسید پرداخت را نفرستاد" };
       }
       // Before anything else: a receipt that paid for another order may be neither accepted nor reversed.
-      const used = { status: "failed", reason: "این رسید پیش‌تر برای سفارش دیگری استفاده شده است" } as const;
-      const claimed = claim(receipt, input.orderReference);
-      if (claimed === "other" || (await input.isUsedElsewhere(receipt))) return used;
+      const use = await check(receipt, input);
+      if (use === "other") return USED;
 
-      const answer = await postJson(fetcher, VERIFY, { RefNum: receipt, TerminalNumber: Number(input.merchant) });
+      const answer = await postJson(fetcher, VERIFY, { RefNum: receipt, TerminalNumber: Number(input.codes.merchant) });
       const code = answer?.ResultCode;
       // -2: no such payment, -6: older than 30 minutes, 5: already given back
       if (code === -2 || code === -6 || code === 5) {
@@ -81,18 +68,18 @@ export function saman(fetcher: Fetch): Gateway {
       // Remembering the receipt lets this payment, and no other, ask again.
       if (code !== 0 && code !== 2) return { status: "unknown", reference: receipt };
       // 2: confirmed before. Only right when this payment asked earlier and the answer was lost.
-      if (code === 2 && claimed !== "again" && !input.savedReferences.includes(receipt)) return used;
+      if (code === 2 && use !== "again") return USED;
 
       const detail = asObject(answer?.TransactionDetail);
       const order = asObject(answer?.PurchaseInfo).ResNum ?? detail.ResNum;
       const matches =
         Number(detail.OrginalAmount) === input.amount &&
-        Number(detail.TerminalNumber ?? input.merchant) === Number(input.merchant) &&
+        Number(detail.TerminalNumber ?? input.codes.merchant) === Number(input.codes.merchant) &&
         String(detail.RefNum ?? receipt) === receipt &&
         (order === undefined || order === null || order === "" || String(order) === input.orderReference);
       if (!matches) {
         // The bank has now taken this money for good, but it is not for this order: the manual asks to give it all back.
-        await reverse(input.merchant, receipt);
+        await reverse(input.codes.merchant, receipt);
         return { status: "failed", reason: "رسید بانک با این سفارش یکی نیست؛ مبلغ به کارت بازمی‌گردد" };
       }
       return {
@@ -103,8 +90,8 @@ export function saman(fetcher: Fetch): Gateway {
       };
     },
 
-    async reverse({ merchant, reference }) {
-      const answer = await reverse(merchant, reference);
+    async reverse({ codes, reference }) {
+      const answer = await reverse(codes.merchant, reference);
       if (!answer) return { status: "unknown" };
       return answer.ResultCode === 0
         ? { status: "reversed" }

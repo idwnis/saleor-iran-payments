@@ -25,7 +25,7 @@ function bank(receipts: Record<string, number>, { repeatCode = 0, lose = 0 } = {
 }
 
 const payment = (order: string, receipt: string | undefined, changes: object = {}) => ({
-  merchant: TERMINAL,
+  codes: { merchant: TERMINAL },
   testMode: false,
   amount: 1_000_000,
   reference: "token",

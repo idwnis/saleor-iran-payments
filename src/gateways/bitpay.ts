@@ -5,7 +5,7 @@ import type { Account, Gateway } from "./types.ts";
 /** Published by BitPay for its test gateway. */
 const TEST_KEY = "adxcv-zzadq-polkjsad-opp13opoz-1sdf455aadzmck1244567";
 const baseOf = ({ testMode }: Account) => `https://bitpay.ir/payment${testMode ? "-test" : ""}`;
-const keyOf = ({ testMode, merchant }: Account) => (testMode ? TEST_KEY : merchant);
+const keyOf = ({ testMode, codes }: Account) => (testMode ? TEST_KEY : (codes.merchant ?? ""));
 
 export function bitpay(fetcher: Fetch): Gateway {
   return {

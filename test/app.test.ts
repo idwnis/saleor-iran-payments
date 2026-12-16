@@ -8,6 +8,7 @@ import { createApp } from "../src/app.ts";
 import { decrypt, encrypt } from "../src/crypto.ts";
 import { createGateways } from "../src/gateways/index.ts";
 import { APP_IDENTIFIER } from "../src/manifest.ts";
+import { entryAddress } from "../src/pages.ts";
 import type { SaleorApi } from "../src/saleor/api.ts";
 import { fileStore, type Installation } from "../src/saleor/installation.ts";
 import { applyChanges, defaultSettings } from "../src/settings.ts";
@@ -125,15 +126,28 @@ test("saving encrypts the code and never sends it back or logs it", async () => 
   const { send, saved, logs } = setUp();
   const code = "1344b5d4-0048-11e8-94db-005056a205be";
   const headers = { authorization: `Bearer ${await staffToken()}` };
-  const answer = await send("PUT", "/api/settings", { gateways: { zarinpal: { merchant: code } } }, headers);
+  const answer = await send("PUT", "/api/settings", { gateways: { zarinpal: { codes: { merchant: code } } } }, headers);
   assert.equal(answer.status, 200);
   assert.ok(!(await answer.text()).includes(code));
   assert.ok(!saved()!.includes(code));
   assert.ok(decrypt(saved()!, SECRET).includes(code));
-  const wrong = await send("PUT", "/api/settings", { gateways: { zarinpal: { merchant: "x" } } }, headers);
+  const wrong = await send("PUT", "/api/settings", { gateways: { zarinpal: { codes: { merchant: "x" } } } }, headers);
   assert.equal(wrong.status, 422);
   assert.deepEqual(await wrong.json(), { field: "zarinpal.merchant", code: "invalid_code" });
   assert.ok(!logs.join().includes(code));
+});
+
+test("the page that enters a bank only takes addresses this app made", async () => {
+  const { send } = setUp();
+  const config = { appUrl: "", secretKey: SECRET } as Parameters<typeof entryAddress>[0];
+  const good = entryAddress(config, { action: "https://bank.ir/pay", fields: { Token: `"><script>` } });
+  const page = await send("GET", good);
+  const text = await page.text();
+  assert.equal(page.status, 200);
+  assert.ok(text.includes('action="https://bank.ir/pay"') && !text.includes('"><script>'));
+  assert.equal((await send("GET", "/enter?to=made-up")).status, 400);
+  const foreign = entryAddress({ ...config, secretKey: "x".repeat(32) }, { action: "https://evil.ir", fields: {} });
+  assert.equal((await send("GET", foreign)).status, 400);
 });
 
 test("only the dashboard may show the pages", async () => {

@@ -112,18 +112,25 @@ function clearErrors() {
   for (const control of document.querySelectorAll("[aria-invalid]")) control.removeAttribute("aria-invalid");
 }
 
+const BANKS = ["saman", "mellat", "sadad", "parsian", "pasargad", "saderat", "eghtesadnovin", "irankish"];
+const sectionOf = (id) => (BANKS.includes(id) ? "bank" : ["snapppay", "torobpay", "digipay"].includes(id) ? "credit" : "card");
+
 function gatewayGroup(id, saved, isChanged) {
   const enabled = toggle(t.on, saved.enabled);
   enabled.input.setAttribute("aria-label", `${t.gateways[id]}: ${t.on}`);
   const testMode = toggle(t.testMode, saved.testMode);
   const name = h("input", { type: "text", value: saved.name, maxLength: 60 });
-  const merchant = h("input", {
-    type: "text",
-    className: "ltr",
-    autocomplete: "off",
-    placeholder: saved.hasMerchant ? t.savedCode(saved.merchantEnding) : "",
+  const codes = saved.codes.map(({ key, isLong, isSaved, ending, options, value }) => {
+    const control = options
+      ? h("select", { className: "ltr" }, options.map((one) => h("option", { value: one, selected: one === value }, one)))
+      : h(isLong ? "textarea" : "input", {
+          className: "ltr",
+          autocomplete: "off",
+          placeholder: isSaved ? t.savedCode(ending) : "",
+        });
+    control.spellcheck = false;
+    return { key, control, label: t.ownCodes[id]?.[key] ?? t.codes[key], wide: isLong };
   });
-  merchant.spellcheck = false;
   const max = h("input", {
     type: "text",
     inputMode: "numeric",
@@ -161,14 +168,15 @@ function gatewayGroup(id, saved, isChanged) {
     h(
       "summary",
       {},
-      h("h2", {}, t.gateways[id]),
+      h("h3", {}, t.gateways[id]),
       h("span", { className: `status ${{ off: "plain", on: "good", test: "wait" }[state]}` }, t.state[state]),
     ),
     h(
       "div",
       { className: "fields" },
       h("div", { className: "wide" }, enabled.element),
-      field({ id: `${id}.merchant`, label: t.merchant[id], hint: t.merchantHint[id], control: merchant }),
+      t.notes[id] && h("p", { className: "hint wide" }, t.notes[id]),
+      codes.map(({ key, control, label, wide }) => field({ id: `${id}.${key}`, label, control, wide })),
       field({ id: `${id}.name`, label: t.name, control: name }),
       field({ id: `${id}.maxAmount`, label: t.max, hint: t.maxHint, control: max }),
       saved.hasTestMode
@@ -183,7 +191,7 @@ function gatewayGroup(id, saved, isChanged) {
       enabled: enabled.input.checked,
       testMode: testMode.input.checked,
       name: name.value,
-      merchant: merchant.value,
+      codes: Object.fromEntries(codes.map(({ key, control }) => [key, control.value])),
       maxAmount: amount ? Number(amount) * 10 : null,
     };
   };
@@ -201,6 +209,10 @@ async function settingsTab(box) {
   });
   const isChanged = () => JSON.stringify(read()) !== atStart;
   const groups = Object.entries(saved.gateways).map(([id, gateway]) => [id, gatewayGroup(id, gateway, isChanged)]);
+  const part = (name) => {
+    const own = groups.filter(([id]) => sectionOf(id) === name).map(([, group]) => group.element);
+    return h("section", { className: "part" }, h("h2", {}, t.sections[name]), own);
+  };
   const save = h("button", { type: "submit", className: "btn primary" }, t.save);
 
   const form = h(
@@ -224,10 +236,10 @@ async function settingsTab(box) {
         save.textContent = t.save;
       },
     },
-    groups.map(([, group]) => group.element),
+    ["card", "bank", "credit"].map(part),
     h(
       "section",
-      { className: "group" },
+      { className: "part" },
       field({ id: "returnOrigins", label: t.origins, hint: t.originsHint, wide: true, control: origins }),
     ),
     h("div", { className: "save-bar" }, save),

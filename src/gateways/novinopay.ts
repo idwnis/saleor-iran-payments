@@ -4,7 +4,7 @@ import type { Account, Gateway } from "./types.ts";
 
 const API = "https://api.novinopay.com/payment/ipg/v2";
 const PAGES = "https://ipg.novinopay.com";
-const merchantOf = ({ testMode, merchant }: Account) => (testMode ? "test" : merchant);
+const merchantOf = ({ testMode, codes }: Account) => (testMode ? "test" : codes.merchant);
 
 export function novinopay(fetcher: Fetch): Gateway {
   return {

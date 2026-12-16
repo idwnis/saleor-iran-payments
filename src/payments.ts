@@ -1,7 +1,8 @@
 /** The payment rules. Knows nothing about HTTP or GraphQL: each function returns the answer Saleor expects. */
 import { latinDigits } from "./digits.ts";
 import type { Gateways } from "./gateways/index.ts";
-import { type GatewayId, gatewayIds, isGatewayId, type Settings } from "./settings.ts";
+import type { Cart, EntryForm } from "./gateways/types.ts";
+import { type GatewayId, gatewayIds, isGatewayId, kindOf, type Settings } from "./settings.ts";
 
 export interface PaymentRequest {
   amount: number;
@@ -66,7 +67,7 @@ export function gatewayList(gateways: Gateways, settings: Settings, currency: st
           .filter((id) => settings.gateways[id].enabled)
           .map((id) => {
             const { name, maxAmount, testMode } = settings.gateways[id];
-            return { id, name, maxAmount, testMode, returnsBy: gateways[id].returnsBy };
+            return { id, name, kind: kindOf(id), maxAmount, testMode, returnsBy: gateways[id].returnsBy };
           })
       : [];
   return { data: { currency: CURRENCY, gateways: list } };
@@ -81,7 +82,13 @@ const refuse = (amount: number, code: string, message: string) => ({
   data: { code, message },
 });
 
-export async function openPayment(gateways: Gateways, settings: Settings, request: PaymentRequest) {
+export interface OpenRequest extends PaymentRequest {
+  cart: Cart;
+  /** Makes an address that opens the bank's page through a form. */
+  addressOf(form: EntryForm): string;
+}
+
+export async function openPayment(gateways: Gateways, settings: Settings, request: OpenRequest) {
   const { amount, currency, merchantReference } = request;
   const data = asObject(request.data);
   if (currency !== CURRENCY) return refuse(amount, "currency", "این درگاه فقط با ریال کار می‌کند");
@@ -101,8 +108,9 @@ export async function openPayment(gateways: Gateways, settings: Settings, reques
 
   const mobile = cleanMobile(data.mobile);
   const opened = await gateways[id].open({
-    merchant: account.merchant,
+    codes: account.codes,
     testMode: account.testMode,
+    cart: request.cart,
     amount,
     returnUrl: data.returnUrl,
     description: "پرداخت سفارش فروشگاه",
@@ -115,7 +123,7 @@ export async function openPayment(gateways: Gateways, settings: Settings, reques
     amount,
     pspReference: writeReference(id, account.testMode, opened.reference),
     message: `در انتظار پرداخت در ${account.name}`,
-    data: { gateway: id, paymentUrl: opened.paymentUrl },
+    data: { gateway: id, paymentUrl: "form" in opened ? request.addressOf(opened.form) : opened.paymentUrl },
   };
 }
 
@@ -146,16 +154,21 @@ export async function finishPayment(gateways: Gateways, settings: Settings, requ
     pspReference: write(payment.reference),
   });
   const returned = asObject(request.data);
+  const accountInUse = { codes: account.codes, testMode: payment.testMode };
+  // Not confirming is what sends the money back to the shopper. Instalment services also want to be told.
+  const release = () => gateway.release?.({ ...accountInUse, reference: payment.reference });
 
-  if (gateway.wasCancelled(returned)) return fail("cancelled", "پرداخت لغو شد یا ناموفق بود");
-  // Not confirming is what sends the money back to the shopper.
+  if (gateway.wasCancelled(returned)) {
+    await release();
+    return fail("cancelled", "پرداخت لغو شد یا ناموفق بود");
+  }
   if (amount > owed) {
+    await release();
     return fail("changed", "سبد خرید تغییر کرده یا پرداخت دیگری ثبت شده است؛ این پرداخت تأیید نشد و مبلغ آن بازمی‌گردد");
   }
 
   const confirmed = await gateway.confirm({
-    merchant: account.merchant,
-    testMode: payment.testMode,
+    ...accountInUse,
     reference: payment.reference,
     amount,
     orderReference: orderReference(merchantReference),
@@ -203,9 +216,10 @@ export async function refundPayment(gateways: Gateways, settings: Settings, requ
   if (amount !== charged) return fail(`${account.name} فقط بازگشت کل مبلغ را می‌پذیرد`);
 
   const answer = await gateway.reverse({
-    merchant: account.merchant,
+    codes: account.codes,
     testMode: payment.testMode,
     reference: payment.reference,
+    amount,
   });
   if (answer.status === "failed") return fail(answer.reason);
   if (answer.status === "unknown") {

@@ -3,10 +3,11 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { JWTVerifyGetKey } from "jose";
 import type { Config } from "./config.ts";
+import { readCart, type SoldThing } from "./cart.ts";
 import { decrypt, encrypt } from "./crypto.ts";
 import type { Gateways } from "./gateways/index.ts";
 import { APP_IDENTIFIER, manifest } from "./manifest.ts";
-import { dashboardPage } from "./pages.ts";
+import { dashboardPage, entryAddress, entryPage } from "./pages.ts";
 import { finishPayment, gatewayList, openPayment, readReference, refundPayment } from "./payments.ts";
 import { listPayments, orderPayments, paymentsWith, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
 import type { Installation, InstallationStore } from "./saleor/installation.ts";
@@ -15,6 +16,7 @@ import {
   applyChanges,
   defaultSettings,
   isGatewayId,
+  missingCodes,
   parseSettings,
   publicSettings,
   type Settings,
@@ -38,9 +40,12 @@ interface WebhookEvent {
   data?: unknown;
   merchantReference?: string;
   action?: { amount: number; currency: string };
-  sourceObject?: { channel?: { currencyCode: string }; totalBalance?: Amount };
+  sourceObject?: { channel?: { currencyCode: string }; totalBalance?: Amount } & SoldThing;
   transaction?: { id?: string; pspReference: string; chargedAmount?: Amount; events: { pspReference: string }[] };
 }
+
+/** TorobPay takes no less than 200,000 rials. */
+const CHECK_AMOUNT = 1_000_000;
 
 const sameAddress = (a: string | undefined, b: string) => {
   try {
@@ -64,7 +69,8 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
     await next();
     c.header("X-Content-Type-Options", "nosniff");
     // Saman opens only for shoppers whose browser says which shop they come from.
-    c.header("Referrer-Policy", c.req.path.startsWith("/test-shop") ? "strict-origin-when-cross-origin" : "no-referrer");
+    const isForBank = c.req.path === "/enter" || c.req.path.startsWith("/test-shop");
+    c.header("Referrer-Policy", isForBank ? "strict-origin-when-cross-origin" : "no-referrer");
   });
   app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
   app.get("/health", (c) => c.json({ status: "ok" }));
@@ -120,7 +126,13 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
   webhook("gateway-initialize", ({ sourceObject }, settings) =>
     gatewayList(gateways, settings, sourceObject?.channel?.currencyCode ?? ""),
   );
-  webhook("transaction-initialize", (event, settings) => openPayment(gateways, settings, request(event)));
+  webhook("transaction-initialize", (event, settings) =>
+    openPayment(gateways, settings, {
+      ...request(event),
+      cart: readCart(event.sourceObject),
+      addressOf: (form) => entryAddress(config, form),
+    }),
+  );
   webhook("transaction-process", (event, settings) =>
     finishPayment(gateways, settings, {
       ...request(event),
@@ -137,6 +149,10 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
       pspReference: event.transaction?.pspReference ?? null,
     }),
   );
+
+  /* ---------- the way into banks that want a form ---------- */
+
+  app.get("/enter", (c) => entryPage(c, config));
 
   /* ---------- pages in the dashboard ---------- */
 
@@ -181,17 +197,22 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
       const id = c.req.param("gateway");
       if (!isGatewayId(id)) return c.json({ error: "gateway" }, 404);
       const settings = await loadSettings(installation);
-      const { merchant, testMode } = settings.gateways[id];
+      const { codes, testMode } = settings.gateways[id];
       const returnUrl = settings.returnOrigins[0];
       if (!returnUrl) return c.json({ ok: false, reason: "returnOrigins" });
-      if (!merchant && !testMode) return c.json({ ok: false, reason: "merchant" });
+      if (!testMode && missingCodes(id, settings.gateways[id]).length) return c.json({ ok: false, reason: "codes" });
       const opened = await gateways[id].open({
-        merchant,
+        codes,
         testMode,
-        amount: 10_000,
+        amount: CHECK_AMOUNT,
+        cart: {
+          items: [{ id: 1, name: "بررسی اتصال", category: "بررسی", count: 1, amount: CHECK_AMOUNT }],
+          shipping: 0,
+          discount: 0,
+        },
         returnUrl,
         description: "بررسی اتصال",
-        orderReference: `check-${Date.now()}`,
+        orderReference: crypto.randomUUID(),
       });
       return c.json(opened.status === "opened" ? { ok: true, testMode } : { ok: false, message: opened.reason });
     }),

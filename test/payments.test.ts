@@ -21,6 +21,7 @@ function fake(confirmed: ConfirmResult = PAID, reversed: ReverseResult = { statu
     returnsBy: "GET" as const,
     open: note("open", { status: "opened" as const, reference: "S1", paymentUrl: "https://bank/S1" }),
     confirm: note("confirm", confirmed),
+    release: note("release", undefined),
     wasCancelled: ({ Status }: Record<string, unknown>) => Status === "NOK",
   };
   const gateways = { zarinpal: { ...gateway, reverse: note("reverse", reversed) }, zibal: gateway } as Gateways;
@@ -32,6 +33,8 @@ const opening = {
   currency: "IRR",
   merchantReference: "T1",
   data: { gateway: "zarinpal", returnUrl: "https://shop.ir/checkout?id=1" } as Record<string, unknown>,
+  cart: { items: [], shipping: 0, discount: 0 },
+  addressOf: () => "https://pay.shop.ir/enter",
 };
 const finishing = {
   ...opening,
@@ -93,7 +96,7 @@ test("the reference comes from Saleor, whatever the shopper sends", async () => 
 test("switching test mode does not change a payment that is already open", async () => {
   const { gateways, calls } = fake();
   const code = "1344b5d4-0048-11e8-94db-005056a205be";
-  const nowLive = applyChanges(settings, { gateways: { zarinpal: { testMode: false, merchant: code } } });
+  const nowLive = applyChanges(settings, { gateways: { zarinpal: { testMode: false, codes: { merchant: code } } } });
   await finishPayment(gateways, nowLive, finishing);
   assert.equal(calls[0]![1].testMode, true);
 });
@@ -102,7 +105,7 @@ test("a cancelled payment fails without asking the gateway", async () => {
   const { gateways, calls } = fake();
   const answer = await finishPayment(gateways, settings, { ...finishing, data: { Status: "NOK" } });
   assert.equal(answer.result, "CHARGE_FAILURE");
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls.map(([name]) => name), ["release"]);
 });
 
 test("more than what is owed is never confirmed, so a second payment of the same order goes back", async () => {
@@ -112,7 +115,7 @@ test("more than what is owed is never confirmed, so a second payment of the same
     assert.equal(answer.result, "CHARGE_FAILURE");
     assert.equal(codeOf(answer), "changed");
   }
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls.map(([name]) => name), ["release", "release"]);
 });
 
 test("a part of a larger order is confirmed", async () => {

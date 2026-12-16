@@ -5,7 +5,7 @@ import type { Account, Gateway } from "./types.ts";
 /** The sandbox accepts any UUID as merchant code. */
 const TEST_MERCHANT = "00000000-0000-4000-8000-000000000000";
 const hostOf = ({ testMode }: Account) => `https://${testMode ? "sandbox" : "payment"}.zarinpal.com/pg`;
-const merchantOf = ({ testMode, merchant }: Account) => (testMode ? TEST_MERCHANT : merchant);
+const merchantOf = ({ testMode, codes }: Account) => (testMode ? TEST_MERCHANT : codes.merchant);
 
 /** Codes after which asking again cannot change the answer. A wrong merchant code (-53) can still be corrected. */
 const FINAL_FAILURES = [-50, -51, -54, -55];
