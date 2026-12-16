@@ -83,4 +83,6 @@ See [docs/connect-your-frontend.md](docs/connect-your-frontend.md).
 
 Write a module like [src/gateways/zibal.ts](src/gateways/zibal.ts), then add it to [src/gateways/index.ts](src/gateways/index.ts), to the list in [src/settings.ts](src/settings.ts) and to [public/texts.js](public/texts.js). When the bank's receipt comes back through the shopper's browser, use [src/gateways/receipts.ts](src/gateways/receipts.ts) as Saman does.
 
-Font: [Vazirmatn](https://github.com/rastikerdar/vazirmatn), under the [SIL Open Font License](public/fonts/Vazirmatn-OFL.txt).
+## License
+
+[MIT](LICENSE). The font [Vazirmatn](https://github.com/rastikerdar/vazirmatn) has its own license, the [SIL Open Font License](public/fonts/Vazirmatn-OFL.txt).
