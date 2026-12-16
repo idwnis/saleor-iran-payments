@@ -156,7 +156,7 @@ export function addTestShop(app: Hono, config: Config) {
     const owed = -checkout.totalBalance.amount;
     const answer = await mutate(
       `mutation($id: ID!, $amount: PositiveDecimal, $gateway: PaymentGatewayToInitialize!) {
-        transactionInitialize(id: $id, amount: $amount, action: CHARGE, paymentGateway: $gateway) {
+        transactionInitialize(id: $id, amount: $amount, paymentGateway: $gateway) {
           transaction { id } transactionEvent { type message } data errors { field message code } } }`,
       {
         id,

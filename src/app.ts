@@ -98,7 +98,8 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
       }
       const event = JSON.parse(body) as WebhookEvent;
       const result = await answer(event, openSettings(event.recipient?.privateMetafield));
-      if ("result" in result) log(`${path}: ${String(result.result)}`);
+      // The messages are this app's own texts with the gateway's code; they hold no personal data.
+      if ("result" in result) log(`${path}: ${String(result.result)} ${"message" in result ? String(result.message) : ""}`);
       return c.json(result);
     });
   const request = ({ action, merchantReference, data }: WebhookEvent) => ({

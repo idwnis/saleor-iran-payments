@@ -23,6 +23,15 @@ export function readReference(text: string | null | undefined) {
   return isGatewayId(id) && reference ? { id, testMode: test !== undefined, reference } : null;
 }
 
+/**
+ * Saleor's reference is base64 of "TransactionItem:<uuid>", 72 characters long. Zarinpal accepts at most 40,
+ * so the gateways get the uuid.
+ */
+export function orderReference(merchantReference: string) {
+  const uuid = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.exec(Buffer.from(merchantReference, "base64").toString());
+  return uuid?.[0] ?? merchantReference.slice(0, 40);
+}
+
 /* ---------- helpers ---------- */
 
 const CURRENCY = "IRR";
@@ -97,7 +106,7 @@ export async function openPayment(gateways: Gateways, settings: Settings, reques
     amount,
     returnUrl: data.returnUrl,
     description: "پرداخت سفارش فروشگاه",
-    orderReference: merchantReference,
+    orderReference: orderReference(merchantReference),
     ...(mobile && { mobile }),
   });
   if (opened.status === "failed") return refuse(amount, "gateway_refused", opened.reason);
@@ -141,21 +150,23 @@ export async function finishPayment(gateways: Gateways, settings: Settings, requ
     testMode: payment.testMode,
     reference: payment.reference,
     amount,
-    orderReference: merchantReference,
+    orderReference: orderReference(merchantReference),
   });
   if (confirmed.status === "failed") return fail("not_paid", confirmed.reason);
   if (confirmed.status === "unknown") {
     const message = `${account.name} هنوز پاسخ نداده است. کمی بعد دوباره بررسی کنید`;
     return { result: "CHARGE_ACTION_REQUIRED", amount, pspReference, message, data: { code: "retry", message } };
   }
+  // The bank's number is missing in some test modes; the gateway's own number always exists.
+  const trackingNumber = confirmed.trackingNumber || payment.reference;
   return {
     result: "CHARGE_SUCCESS",
     amount,
     pspReference,
-    message: `${TRACKING_PREFIX} ${confirmed.trackingNumber}`,
+    message: `${TRACKING_PREFIX} ${trackingNumber}`,
     actions: gateway.reverse ? ["REFUND"] : [],
     paymentMethodDetails: { type: "CARD", name: account.name, ...confirmed.card },
-    data: { gateway: payment.id, trackingNumber: confirmed.trackingNumber },
+    data: { gateway: payment.id, trackingNumber },
   };
 }
 

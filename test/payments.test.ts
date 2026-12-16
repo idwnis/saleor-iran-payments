@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Gateways } from "../src/gateways/index.ts";
 import type { ConfirmResult, ReverseResult } from "../src/gateways/types.ts";
-import { cleanMobile, finishPayment, gatewayList, openPayment, readReference, refundPayment } from "../src/payments.ts";
+import { cleanMobile, finishPayment, gatewayList, openPayment, orderReference, readReference, refundPayment } from "../src/payments.ts";
 import { applyChanges, defaultSettings } from "../src/settings.ts";
 
 const settings = applyChanges(defaultSettings(), {
@@ -138,4 +138,17 @@ test("references and mobile numbers are read strictly", () => {
   }
   assert.equal(cleanMobile("12345"), undefined);
   assert.equal(cleanMobile(undefined), undefined);
+});
+
+test("the gateways get a reference of at most 40 characters, always the same for one payment", () => {
+  const uuid = "c3f8d7ac-be9c-446a-bc2e-acaced82ccf7";
+  assert.equal(orderReference(Buffer.from(`TransactionItem:${uuid}`).toString("base64")), uuid);
+  assert.equal(orderReference("x".repeat(72)).length, 40);
+  assert.equal(orderReference("T1"), "T1");
+});
+
+test("without a bank number the gateway's own number is the tracking number", async () => {
+  const { gateways } = fake({ status: "paid", trackingNumber: "", card: {} });
+  const answer = await finishPayment(gateways, settings, finishing);
+  assert.equal((answer.data as { trackingNumber?: string }).trackingNumber, "S1");
 });
