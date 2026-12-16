@@ -23,13 +23,14 @@ function h(tag, props = {}, ...children) {
     else if (name in element && name !== "list") element[name] = value;
     else element.setAttribute(name, value === true ? "" : value);
   }
-  element.append(...children.flat().filter((child) => child || child === 0));
+  element.append(...children.flat(Infinity).filter((child) => child || child === 0));
   return element;
 }
 const locale = () => (language === "fa" ? "fa-IR" : "en-GB");
 const number = (n) => Math.floor(n).toLocaleString(locale());
 const toman = (rials) => t.toman(number(rials / 10));
-const digits = (text) => (language === "fa" ? String(text).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]) : String(text));
+/** Codes that contain letters stay as they are, so that they can be searched for in the gateway's panel. */
+const digits = (text) => (language === "fa" && !/[a-z]/i.test(text) ? String(text).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]) : String(text));
 const latin = (text) => text.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) & 0xf));
 const dateTime = (text) =>
   new Date(text).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });

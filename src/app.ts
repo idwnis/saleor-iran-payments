@@ -8,7 +8,7 @@ import type { Gateways } from "./gateways/index.ts";
 import { APP_IDENTIFIER, manifest } from "./manifest.ts";
 import { dashboardPage } from "./pages.ts";
 import { finishPayment, gatewayList, openPayment, readReference, refundPayment } from "./payments.ts";
-import { chargedWith, listPayments, orderPayments, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
+import { listPayments, orderPayments, paymentsWith, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
 import type { Installation, InstallationStore } from "./saleor/installation.ts";
 import { checkStaff, isSignedBySaleor } from "./saleor/keys.ts";
 import {
@@ -114,7 +114,7 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
   const isUsedElsewhere = (transactionId: string | undefined) => async (pspReference: string) => {
     const installation = await store.get();
     if (!installation) throw new SaleorError("The app is not installed.");
-    return (await chargedWith(api, installation.token, pspReference)).some((id) => id !== transactionId);
+    return (await paymentsWith(api, installation.token, pspReference)).some((id) => id !== transactionId);
   };
 
   webhook("gateway-initialize", ({ sourceObject }, settings) =>

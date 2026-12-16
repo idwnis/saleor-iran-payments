@@ -23,7 +23,7 @@ export interface ConfirmInput extends Account {
   returned: Record<string, unknown>;
   /** References Saleor saved for this payment, without the gateway's name. */
   savedReferences: string[];
-  /** Whether another payment in Saleor was already charged with this reference. */
+  /** Whether another payment in Saleor already carries this reference. */
   isUsedElsewhere(reference: string): Promise<boolean>;
 }
 export interface Card {

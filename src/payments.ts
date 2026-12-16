@@ -126,7 +126,7 @@ export interface FinishRequest extends PaymentRequest {
   references: string[];
   /** What the checkout or order still owes. */
   owed: number;
-  /** Whether another payment in Saleor was already charged with this reference. */
+  /** Whether another payment in Saleor already carries this reference. */
   isUsedElsewhere(pspReference: string): Promise<boolean>;
 }
 
