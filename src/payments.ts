@@ -236,7 +236,8 @@ export async function refundPayment(gateways: Gateways, settings: Settings, requ
   const account = settings.gateways[payment.id];
   if (handReturn) {
     const message = `برگشت دستی از پنل ${account.name}، کد ${handReturn}`;
-    return { result: "REFUND_SUCCESS", pspReference: refundReference, amount, message };
+    // Money may go back by hand in parts, and Saleor counts each reference once.
+    return { result: "REFUND_SUCCESS", pspReference: `${refundReference}:${handReturn}`, amount, message };
   }
   if (!gateway.reverse) return fail(`وجه را از پنل ${account.name} برگردانید`);
   if (amount !== charged) return fail(`${account.name} فقط بازگشت کل مبلغ را می‌پذیرد`);
