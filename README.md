@@ -66,6 +66,15 @@ Two limits to know:
 - **Run one copy of the app.** The protection that stops one bank receipt from paying for two orders at the same moment works inside a single process.
 - **Do not remove and reinstall the app while the shop is selling.** Saleor shows an app only the payments of its current installation, so a new one cannot see which bank receipts were used before. If you must, turn Saman, Mellat, Saderat, IranKish, PayPing and DigiPay off for an hour first.
 
+## Money given back by hand
+
+Most gateways return money only in their own panel. Tell Saleor too, or the shopper could finish the order with money that is gone. An app or script with the "Handle payments" permission does it in two steps:
+
+1. Write `{"reference": "<the bank's number>", "amount": <rials>, "at": "<ISO time>"}` to the payment's private metadata under `iran-payments-hand-return`.
+2. Call `transactionRequestAction(id, actionType: REFUND, amount)`.
+
+This app then records the refund without asking the gateway. The mark works for ten minutes and for that amount only.
+
 ## How money is protected
 
 - An order is paid only after the gateway itself confirms the exact amount. Nothing that comes back through the shopper's browser is trusted.

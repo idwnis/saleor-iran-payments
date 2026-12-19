@@ -8,7 +8,7 @@ import { decrypt, encrypt } from "./crypto.ts";
 import type { Gateways } from "./gateways/index.ts";
 import { APP_IDENTIFIER, manifest } from "./manifest.ts";
 import { dashboardPage, entryAddress, entryPage } from "./pages.ts";
-import { finishPayment, gatewayList, openPayment, readReference, refundPayment } from "./payments.ts";
+import { finishPayment, gatewayList, openPayment, readHandReturn, readReference, refundPayment } from "./payments.ts";
 import { listPayments, orderPayments, paymentsWith, readOwnApp, type SaleorApi, SaleorError, saveOwnSettings } from "./saleor/api.ts";
 import type { Installation, InstallationStore } from "./saleor/installation.ts";
 import { checkStaff, isSignedBySaleor } from "./saleor/keys.ts";
@@ -41,7 +41,7 @@ interface WebhookEvent {
   merchantReference?: string;
   action?: { amount: number; currency: string };
   sourceObject?: { channel?: { currencyCode: string }; totalBalance?: Amount } & SoldThing;
-  transaction?: { id?: string; pspReference: string; chargedAmount?: Amount; events: { pspReference: string }[] };
+  transaction?: { id?: string; pspReference: string; chargedAmount?: Amount; privateMetafield?: string | null; events: { pspReference: string }[] };
 }
 
 /** TorobPay takes no less than 200,000 rials. */
@@ -147,6 +147,7 @@ export function createApp({ config, keys, api, store, gateways, log = console.lo
       amount: event.action?.amount ?? 0,
       charged: event.transaction?.chargedAmount?.amount ?? 0,
       pspReference: event.transaction?.pspReference ?? null,
+      handReturn: readHandReturn(event.transaction?.privateMetafield, event.action?.amount ?? 0, Date.now()),
     }),
   );
 

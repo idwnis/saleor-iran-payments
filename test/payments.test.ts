@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Gateways } from "../src/gateways/index.ts";
 import type { ConfirmResult, ReverseResult } from "../src/gateways/types.ts";
-import { cleanMobile, finishPayment, gatewayList, openPayment, orderReference, readReference, refundPayment } from "../src/payments.ts";
+import { cleanMobile, finishPayment, gatewayList, openPayment, orderReference, readHandReturn, readReference, refundPayment } from "../src/payments.ts";
 import { applyChanges, defaultSettings } from "../src/settings.ts";
 
 const settings = applyChanges(defaultSettings(), {
@@ -161,4 +161,23 @@ test("without a bank number the gateway's own number is the tracking number", as
   const { gateways } = fake({ status: "paid", trackingNumber: "", card: {} });
   const answer = await finishPayment(gateways, settings, finishing);
   assert.equal((answer.data as { trackingNumber?: string }).trackingNumber, "S1");
+});
+
+test("money given back by hand is recorded without asking the gateway", async () => {
+  const request = { amount: 5_000_000, charged: 5_000_000, pspReference: "zibal-test:5" };
+  const { gateways, calls } = fake();
+  const answer = await refundPayment(gateways, settings, { ...request, handReturn: "778899" });
+  assert.equal(answer.result, "REFUND_SUCCESS");
+  assert.match(answer.message, /778899/);
+  assert.equal((await refundPayment(gateways, settings, { ...request, handReturn: null })).result, "REFUND_FAILURE");
+  assert.equal(calls.length, 0);
+});
+
+test("a hand-return mark counts only when it is fresh and for the same amount", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  const mark = (changes = {}) => JSON.stringify({ reference: "778899", amount: 500, at: "2026-12-19T11:59:00Z", ...changes });
+  assert.equal(readHandReturn(mark(), 500, now), "778899");
+  for (const saved of [null, "", "x", "[]", mark({ at: "2026-12-19T11:40:00Z" }), mark({ at: "2026-12-19T13:00:00Z" }), mark({ at: "?" }), mark({ amount: 400 }), mark({ reference: "" })]) {
+    assert.equal(readHandReturn(saved, 500, now), null);
+  }
 });

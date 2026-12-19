@@ -1,7 +1,9 @@
 import { SETTINGS_KEY } from "./saleor/api.ts";
 
 export const APP_IDENTIFIER = "saleor.iran-payments";
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.0";
+/** Where staff tools write that a payment was given back by hand; see readHandReturn in payments.ts. */
+export const HAND_RETURN_KEY = "iran-payments-hand-return";
 
 /** Settings travel inside each signed webhook, so no extra call is needed and they are never out of date. */
 const RECIPIENT = `recipient { privateMetafield(key: "${SETTINGS_KEY}") }`;
@@ -43,7 +45,7 @@ export const queries = {
   } } }`,
   transactionRefund: `subscription { event { ... on TransactionRefundRequested {
     ${RECIPIENT} action { amount currency }
-    transaction { pspReference chargedAmount { amount } events { pspReference } }
+    transaction { pspReference chargedAmount { amount } events { pspReference } privateMetafield(key: "${HAND_RETURN_KEY}") }
   } } }`,
 };
 

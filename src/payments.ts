@@ -201,10 +201,32 @@ export interface RefundRequest {
   amount: number;
   charged: number;
   pspReference: string | null;
+  /** The bank's number, when staff already gave the money back in the gateway's own panel. */
+  handReturn?: string | null;
+}
+
+const HAND_RETURN_MINUTES = 10;
+
+/**
+ * Most gateways give money back only in their own panel. Saleor has to hear of it, or the shopper could still finish
+ * the order with money that is gone. A staff tool writes {"reference","amount","at"} on the payment and then asks
+ * Saleor for a refund. It counts for a few minutes and for this amount only, so that an old mark can never turn a
+ * later, real refund into a mere note.
+ */
+export function readHandReturn(saved: string | null | undefined, amount: number, now: number): string | null {
+  let mark: Record<string, unknown>;
+  try {
+    mark = asObject(JSON.parse(saved ?? ""));
+  } catch {
+    return null;
+  }
+  const age = now - Date.parse(String(mark.at));
+  const isFresh = age > -60_000 && age < HAND_RETURN_MINUTES * 60_000;
+  return isFresh && mark.amount === amount && typeof mark.reference === "string" && mark.reference ? mark.reference : null;
 }
 
 export async function refundPayment(gateways: Gateways, settings: Settings, request: RefundRequest) {
-  const { amount, charged, pspReference } = request;
+  const { amount, charged, pspReference, handReturn } = request;
   const refundReference = `${pspReference ?? ""}:refund`;
   const fail = (message: string) => ({ result: "REFUND_FAILURE", pspReference: refundReference, amount, message });
 
@@ -212,6 +234,10 @@ export async function refundPayment(gateways: Gateways, settings: Settings, requ
   if (!payment) return fail("این پرداخت پیدا نشد");
   const gateway = gateways[payment.id];
   const account = settings.gateways[payment.id];
+  if (handReturn) {
+    const message = `برگشت دستی از پنل ${account.name}، کد ${handReturn}`;
+    return { result: "REFUND_SUCCESS", pspReference: refundReference, amount, message };
+  }
   if (!gateway.reverse) return fail(`وجه را از پنل ${account.name} برگردانید`);
   if (amount !== charged) return fail(`${account.name} فقط بازگشت کل مبلغ را می‌پذیرد`);
 
